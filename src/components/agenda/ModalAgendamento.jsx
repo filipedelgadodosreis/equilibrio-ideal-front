@@ -20,13 +20,16 @@ const DURACOES = [
 
 const PASSOS = ['Paciente', 'Consulta', 'Confirmar'];
 
+const SEM_RESULTADO = { query: null, itens: [] };
+
 export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const [passo, setPasso]     = useState(1);
   const [paciente, setPaciente] = useState(null);
   const [busca, setBusca]     = useState('');
   const [buscaQuery, setBuscaQuery] = useState('');
-  const [resultados, setResultados] = useState([]);
-  const [buscando, setBuscando] = useState(false);
+  // Resultado guardado junto da busca que o gerou: "buscando" e a lista
+  // vazia para busca em branco são derivados, sem setState síncrono em efeito.
+  const [buscaResult, setBuscaResult] = useState(SEM_RESULTADO);
 
   const [esp, setEsp]         = useState('Psicologia');
   const [profId, setProfId]   = useState(null);
@@ -43,16 +46,24 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const { data: slots }       = useDisponibilidade(profId, new Date(data + 'T12:00:00'));
   const criar                 = useCriarAgendamento();
 
-  // Aplica contexto inicial (ao clicar num slot)
-  useEffect(() => {
-    if (!contextoInicial) return;
+  const temBusca  = buscaQuery.trim() !== '';
+  const resultados = temBusca ? buscaResult.itens : [];
+  const buscando   = temBusca && buscaResult.query !== buscaQuery;
+
+  // Aplica o contexto inicial (slot clicado ou paciente vindo da ficha) quando
+  // ele muda. Ajuste de estado durante o render, não em efeito
+  // (react.dev/learn/you-might-not-need-an-effect).
+  const [contextoAplicado, setContextoAplicado] = useState(null);
+  if (contextoInicial && contextoInicial !== contextoAplicado) {
+    setContextoAplicado(contextoInicial);
     if (contextoInicial.profissional) {
       setProfId(contextoInicial.profissional.id);
       setEsp(contextoInicial.profissional.especialidade || 'Psicologia');
     }
-    if (contextoInicial.hora)  setHorario(contextoInicial.hora);
-    if (contextoInicial.data)  setData(format(contextoInicial.data, 'yyyy-MM-dd'));
-  }, [contextoInicial]);
+    if (contextoInicial.hora)       setHorario(contextoInicial.hora);
+    if (contextoInicial.data)       setData(format(contextoInicial.data, 'yyyy-MM-dd'));
+    if (contextoInicial.pacienteId) setBusca(contextoInicial.pacienteNome || '');
+  }
 
   // Paciente vindo da ficha: busca a ficha completa, pois o POST precisa do
   // convenioId. Só pula para o passo 2 com a ficha em mãos; se a busca falhar,
@@ -62,7 +73,6 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
     if (!id) return;
 
     let cancelado = false;
-    setBusca(contextoInicial.pacienteNome || '');
 
     pacientesApi.obter(id)
       .then(res => {
@@ -71,7 +81,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
         if (!ficha?.id) throw new Error('ficha vazia');
         setPaciente(ficha);
         setBusca(ficha.nome || contextoInicial.pacienteNome || '');
-        setResultados([]);
+        setBuscaResult(SEM_RESULTADO);
         setPasso(2);
       })
       .catch(() => {
@@ -90,12 +100,14 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   }, [busca]);
 
   useEffect(() => {
-    if (!buscaQuery.trim()) { setResultados([]); return; }
-    setBuscando(true);
-    pacientesApi.listar({ busca: buscaQuery })
-      .then(res => setResultados(res.data ?? []))
-      .catch(() => setResultados([]))
-      .finally(() => setBuscando(false));
+    const q = buscaQuery;
+    if (!q.trim()) return;
+    // Descarta resposta de busca antiga que chegue depois da nova.
+    let cancelado = false;
+    pacientesApi.listar({ busca: q })
+      .then(res => { if (!cancelado) setBuscaResult({ query: q, itens: res.data ?? [] }); })
+      .catch(() => { if (!cancelado) setBuscaResult({ query: q, itens: [] }); });
+    return () => { cancelado = true; };
   }, [buscaQuery]);
 
   function fechar() {
@@ -103,7 +115,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
     setPaciente(null);
     setBusca('');
     setBuscaQuery('');
-    setResultados([]);
+    setBuscaResult(SEM_RESULTADO);
     setProfId(null);
     setSalaId(null);
     setHorario(null);
@@ -251,7 +263,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                   {resultados.map(p => (
                     <div
                       key={p.id}
-                      onClick={() => { setPaciente(p); setBusca(p.nome); setResultados([]); }}
+                      onClick={() => { setPaciente(p); setBusca(p.nome); setBuscaResult(SEM_RESULTADO); }}
                       style={{
                         padding: '10px 14px',
                         cursor: 'pointer',

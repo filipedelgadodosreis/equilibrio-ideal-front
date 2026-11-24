@@ -1,8 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/auth';
-
-const AuthContext = createContext(null);
+import { AuthContext } from './auth';
 
 function decodeJwt(token) {
   try {
@@ -42,7 +41,6 @@ function tokenInicial() {
 export function AuthProvider({ children }) {
   const [token, setToken]     = useState(tokenInicial);
   const [usuario, setUsuario] = useState(() => usuarioDoPayload(decodeJwt(token)));
-  const carregando             = false;
 
   const navigate = useNavigate();
 
@@ -65,15 +63,11 @@ export function AuthProvider({ children }) {
   }, [navigate]);
 
   const valor = useMemo(
-    () => ({ usuario, token, carregando, login, logout }),
+    // carregando: o token é lido de forma síncrona do localStorage, então
+    // nunca há estado de carregamento; o campo fica por compatibilidade.
+    () => ({ usuario, token, carregando: false, login, logout }),
     [usuario, token, login, logout]
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth deve ser usado dentro de <AuthProvider>');
-  return ctx;
 }

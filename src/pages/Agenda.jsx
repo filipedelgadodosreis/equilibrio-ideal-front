@@ -6,7 +6,7 @@ import { useAgendamentos, useProfissionais, useSalas } from '../hooks/useAgenda'
 import { AgendaCard } from '../components/agenda/AgendaCard';
 import { SlotDisponivel } from '../components/agenda/SlotDisponivel';
 import { ModalAgendamento } from '../components/agenda/ModalAgendamento';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/auth';
 import { horaDeIso } from '../utils/horarios';
 import Sidebar from '../components/Sidebar';
 
@@ -35,7 +35,13 @@ function FilterDropdown({ icon, label, options, value, onApply, withSearch = fal
   const [query, setQuery]   = useState('');
   const ref                 = useRef(null);
 
-  useEffect(() => { setDraft(value); }, [value]);
+  // Rascunho volta ao valor aplicado quando este muda de fora (ajuste durante
+  // o render, sem setState em efeito).
+  const [valorAnterior, setValorAnterior] = useState(value);
+  if (value !== valorAnterior) {
+    setValorAnterior(value);
+    setDraft(value);
+  }
 
   useEffect(() => {
     function handle(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
@@ -198,8 +204,13 @@ export default function Agenda() {
 
   const [data, setData]         = useState(new Date());
   const [modoDisp, setModoDisp] = useState(false);
-  const [modalAberto, setModalAberto]     = useState(false);
-  const [contextoModal, setContextoModal] = useState(null);
+  // Paciente vindo da ficha ("Agendar consulta"): a Agenda monta já com o
+  // modal aberto para ele (estado inicial, sem setState em efeito).
+  const [modalAberto, setModalAberto]     = useState(() => !!location.state?.pacienteId);
+  const [contextoModal, setContextoModal] = useState(() => {
+    const { pacienteId, pacienteNome } = location.state || {};
+    return pacienteId ? { pacienteId, pacienteNome } : null;
+  });
 
   const [filtroEsp,  setFiltroEsp]  = useState(null);
   const [filtroProf, setFiltroProf] = useState(null);
@@ -239,13 +250,10 @@ export default function Agenda() {
     setModalAberto(true);
   }
 
-  // Paciente vindo da ficha ("Agendar consulta"): abre o modal já com ele.
-  // Limpa o state em seguida para que um refresh não reabra o modal.
+  // Limpa o state da navegação vinda da ficha para que um refresh não reabra
+  // o modal (o modal em si já abriu pelo estado inicial acima).
   useEffect(() => {
-    const { pacienteId, pacienteNome } = location.state || {};
-    if (!pacienteId) return;
-    setContextoModal({ pacienteId, pacienteNome });
-    setModalAberto(true);
+    if (!location.state?.pacienteId) return;
     navigate(location.pathname, { replace: true, state: null });
   }, [location, navigate]);
 
@@ -260,8 +268,6 @@ export default function Agenda() {
   }));
   const profSelecionado = todosProfs.find(p => p.id === filtroProf);
   const salaSelecionada = salas.find(s => s.id === filtroSala);
-
-  const temChips = !!(filtroEsp || filtroProf || filtroSala);
 
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--sky-mist)', fontFamily: 'var(--font-lato)', fontSize: 13 }}>
