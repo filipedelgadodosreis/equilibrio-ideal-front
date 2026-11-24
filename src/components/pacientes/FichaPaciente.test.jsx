@@ -210,6 +210,40 @@ describe('FichaPaciente — edição', () => {
   });
 });
 
+describe('FichaPaciente — CPF do paciente na edição', () => {
+  const LEGADO = { ...FICHA_MENOR, cpf: '12345678900', dataNascimento: '1980-01-15',
+                   responsavelNome: null, responsavelCpf: null, responsavelParentesco: null, responsavelTelefone: null };
+
+  it('paciente antigo com CPF inválido salva sem mexer no CPF', async () => {
+    pacientesApi.obter.mockResolvedValue({ data: LEGADO });
+    const user = userEvent.setup();
+    renderFicha({ pacienteId: 'p1', iniciarEditando: true });
+
+    const nome = await screen.findByRole('textbox', { name: 'Nome completo' });
+    await user.type(nome, ' Lima');
+    await salvar(user);
+
+    await waitFor(() => expect(pacientesApi.atualizar).toHaveBeenCalledTimes(1));
+    expect(pacientesApi.atualizar.mock.calls[0][1].cpf).toBe('12345678900');
+  });
+
+  it('trocar para CPF inválido mostra erro na aba Dados pessoais', async () => {
+    pacientesApi.obter.mockResolvedValue({ data: LEGADO });
+    const user = userEvent.setup();
+    renderFicha({ pacienteId: 'p1', iniciarEditando: true });
+
+    const cpf = await screen.findByRole('textbox', { name: 'CPF' });
+    await user.clear(cpf);
+    await user.type(cpf, '12345678901');
+    await user.click(aba('Contato'));
+    await salvar(user);
+
+    expect(pacientesApi.atualizar).not.toHaveBeenCalled();
+    expect(aba('Dados pessoais')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('CPF inválido.')).toBeInTheDocument();
+  });
+});
+
 describe('FichaPaciente — troca automática de aba no erro', () => {
   it('erro do front em aba fechada: abre a aba do primeiro campo com erro', async () => {
     const user = userEvent.setup();

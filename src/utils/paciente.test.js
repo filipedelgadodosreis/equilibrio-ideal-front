@@ -205,6 +205,24 @@ describe('validarPaciente', () => {
   });
 });
 
+describe('validarPaciente — CPF do paciente na edição', () => {
+  const legado = '123.456.789-00'; // CPF antigo, dígitos inválidos
+
+  it('na criação (sem cpfOriginal) o CPF inválido é erro', () => {
+    expect(validarPaciente(adulto({ cpf: legado }), HOJE).cpf).toBe('CPF inválido.');
+  });
+
+  it('mantido na edição, mesmo inválido, não bloqueia (com ou sem máscara)', () => {
+    expect(validarPaciente(adulto({ cpf: legado }), HOJE, { cpfOriginal: '12345678900' })).toEqual({});
+  });
+
+  it('trocado na edição para CPF inválido é erro; para válido passa', () => {
+    expect(validarPaciente(adulto({ cpf: '123.456.789-01' }), HOJE, { cpfOriginal: '12345678900' }).cpf)
+      .toBe('CPF inválido.');
+    expect(validarPaciente(adulto({ cpf: CPF_PACIENTE }), HOJE, { cpfOriginal: '12345678900' })).toEqual({});
+  });
+});
+
 describe('abas', () => {
   it('abaDoCampo', () => {
     expect(abaDoCampo('dataNascimento')).toBe('dados');
