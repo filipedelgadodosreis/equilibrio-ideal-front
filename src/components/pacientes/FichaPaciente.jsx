@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -8,16 +8,13 @@ import {
   useAtualizarPaciente, useAlterarStatusPaciente,
   useCriarPaciente, useConvenios,
 } from '../../hooks/usePacientes';
+import {
+  ABAS, PARENTESCOS, FORM_VAZIO,
+  digitos, mascaraCPF, mascaraTelefone,
+  validarPaciente, primeiraAbaComErro, montarPayload, formDoPaciente,
+  hojeNaClinica, calcularIdade, ehMenor, formatarDataCalendario,
+} from '../../utils/paciente';
 import './FichaPaciente.css';
-
-const ABAS = [
-  { key: 'dados',     label: 'Dados pessoais' },
-  { key: 'contato',   label: 'Contato' },
-  { key: 'convenio',  label: 'Convênio' },
-  { key: 'endereco',  label: 'Endereço' },
-  { key: 'obs',       label: 'Observações' },
-  { key: 'historico', label: 'Histórico de consultas' },
-];
 
 const STATUS_HIST = {
   Realizado: { bg: 'var(--green-pale)', color: '#1A6A42',        border: 'var(--green-bdr)' },
@@ -29,101 +26,65 @@ const STATUS_HIST = {
 const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
              'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
 
-const FORM_VAZIO = {
-  nome: '', cpf: '', rg: '', dataNascimento: '', sexo: '', estadoCivil: '',
-  profissao: '', naturalidade: '',
-  whatsapp: '', telefone: '', email: '', notificaWhatsapp: false,
-  cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '',
-  observacoes: '',
-  convenioId: '', numeroCarteirinha: '', validadeCarteirinha: '', nomeTitular: '',
-};
-
-// Telefones são mascarados na entrada do formulário, independente de virem da
-// API crus ou já formatados — ver mascaraTelefone.
-function formDoPaciente(p) {
-  return {
-    ...FORM_VAZIO,
-    ...p,
-    whatsapp: mascaraTelefone(p?.whatsapp),
-    telefone: mascaraTelefone(p?.telefone),
-  };
-}
-
 function iniciais(nome = '') {
   return nome.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || '??';
 }
 
-function mascaraCPF(v = '') {
-  return v.replace(/\D/g, '').slice(0, 11)
-    .replace(/(\d{3})(\d)/, '$1.$2')
-    .replace(/(\d{3})(\d)/, '$1.$2')
-    .replace(/(\d{3})(\d{1,2})/, '$1-$2');
+const ESTILO_ERRO = { borderColor: '#FC8181' };
+
+function MsgErro({ erro }) {
+  return erro ? <div style={{ fontSize: 10, color: '#C53030', marginTop: 3 }}>{erro}</div> : null;
 }
 
-function validarCPF(cpf) {
-  const n = cpf.replace(/\D/g, '');
-  if (n.length !== 11 || /^(\d)\1+$/.test(n)) return false;
-  let s = 0;
-  for (let i = 0; i < 9; i++) s += parseInt(n[i]) * (10 - i);
-  let r = (s * 10) % 11; if (r >= 10) r = 0;
-  if (r !== parseInt(n[9])) return false;
-  s = 0;
-  for (let i = 0; i < 10; i++) s += parseInt(n[i]) * (11 - i);
-  r = (s * 10) % 11; if (r >= 10) r = 0;
-  return r === parseInt(n[10]);
-}
-
-function formatData(d) {
-  try { return format(new Date(d), 'dd/MM/yyyy'); } catch { return d; }
-}
-
-const digitos = v => String(v ?? '').replace(/\D/g, '');
-
-// (11) 98179-7291 para celular (11 dígitos) e (11) 3456-7890 para fixo (10).
-// Limpa os não-dígitos antes de formatar, então serve tanto para o que está
-// sendo digitado quanto para o valor que volta da API — mascarado ou cru.
-function mascaraTelefone(v = '') {
-  const n = digitos(v).slice(0, 11);
-  if (n.length <= 2)  return n;
-  if (n.length <= 6)  return `(${n.slice(0, 2)}) ${n.slice(2)}`;
-  if (n.length <= 10) return `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}`;
-  return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
-}
-
-// Campo em branco não é dado. Enviar null em vez de "" faz qualquer nullable da
-// API aceitar (DateOnly?, int?, Guid?), sem precisar listar campo a campo.
-// Comparação estrita para não converter false nem 0.
-function semVazios(obj) {
-  return Object.fromEntries(
-    Object.entries(obj).map(([k, v]) => [k, v === '' ? null : v])
-  );
-}
-
-// <input type="month"> devolve "2027-12", que não é um DateOnly válido.
-// Carteirinha vale até o fim do mês informado, então completamos com o último
-// dia. Valor já completo ou vazio passa intacto.
-function fimDoMes(aaaaMM) {
-  const m = typeof aaaaMM === 'string' && aaaaMM.match(/^(\d{4})-(\d{2})$/);
-  if (!m) return aaaaMM;
-  const ultimo = new Date(Number(m[1]), Number(m[2]), 0).getDate();
-  return `${m[1]}-${m[2]}-${String(ultimo).padStart(2, '0')}`;
+function Obrigatorio({ quando = true }) {
+  return quando ? <span style={{ color: '#C53030' }}> *</span> : null;
 }
 
 function F({ label, field, form, view, editMode, onChange, placeholder, type = 'text', erro, mask }) {
+  const id = useId();
   return (
     <div>
-      <div className="fld-label">{label}</div>
+      <div className="fld-label" id={id}>{label}</div>
       {editMode ? (
         <>
           <input
             type={type}
             className="edit-input"
+            aria-labelledby={id}
+            aria-invalid={erro ? true : undefined}
             value={form[field] ?? ''}
             onChange={e => onChange(field, mask ? mask(e.target.value) : e.target.value)}
             placeholder={placeholder}
-            style={erro ? { borderColor: '#FC8181' } : undefined}
+            style={erro ? ESTILO_ERRO : undefined}
           />
-          {erro && <div style={{ fontSize: 10, color: '#C53030', marginTop: 3 }}>{erro}</div>}
+          <MsgErro erro={erro} />
+        </>
+      ) : (
+        <div className="fld-value">{view || <span className="fld-empty">—</span>}</div>
+      )}
+    </div>
+  );
+}
+
+function SelectParentesco({ label, field, form, view, editMode, onChange, erro }) {
+  const id = useId();
+  return (
+    <div>
+      <div className="fld-label" id={id}>{label}</div>
+      {editMode ? (
+        <>
+          <select
+            className="edit-select"
+            aria-labelledby={id}
+            aria-invalid={erro ? true : undefined}
+            value={form[field] || ''}
+            onChange={e => onChange(field, e.target.value)}
+            style={erro ? ESTILO_ERRO : undefined}
+          >
+            <option value="">Selecione...</option>
+            {PARENTESCOS.map(p => <option key={p}>{p}</option>)}
+          </select>
+          <MsgErro erro={erro} />
         </>
       ) : (
         <div className="fld-value">{view || <span className="fld-empty">—</span>}</div>
@@ -152,9 +113,18 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   const [cepStatus, setCepStatus]             = useState(null); // 'buscando' | 'nao-encontrado' | 'erro'
   const cepEditado                            = useRef(false);
 
-  useEffect(() => {
-    if (paciente && !isNovo) setForm(formDoPaciente(paciente));
-  }, [paciente, isNovo]);
+  // Carrega o formulário quando chega (ou muda) a ficha da API. Ajuste de
+  // estado durante o render em vez de useEffect: evita um render com o form
+  // vazio e o setState-em-efeito (react.dev/learn/you-might-not-need-an-effect).
+  const [pacienteNoForm, setPacienteNoForm]   = useState(null);
+  if (paciente && !isNovo && paciente !== pacienteNoForm) {
+    setPacienteNoForm(paciente);
+    setForm(formDoPaciente(paciente));
+  }
+
+  const hoje         = hojeNaClinica();
+  const idadeForm    = calcularIdade(form.dataNascimento, hoje);
+  const menorNoForm  = ehMenor(form.dataNascimento, hoje);
 
   // ViaCEP: consulta direta do navegador com fetch puro — o client axios manda
   // Authorization e a baseURL da nossa API, que não devem ir para um serviço
@@ -165,12 +135,13 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     // Só consulta CEP que a pessoa digitou. Sem isso, abrir a ficha em modo
     // edição sobrescreveria um endereço já corrigido à mão pelo valor canônico
     // do ViaCEP.
+    // O status ('buscando' / limpo) é definido em handleChange, ao digitar;
+    // aqui só há setState dentro dos callbacks da requisição.
     if (!editMode || !cepEditado.current) return;
     const cep = digitos(form.cep);
-    if (cep.length !== 8) { setCepStatus(null); return; }
+    if (cep.length !== 8) return;
 
     let cancelado = false;
-    setCepStatus('buscando');
 
     fetch(`https://viacep.com.br/ws/${cep}/json/`)
       .then(r => r.json())
@@ -195,7 +166,10 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   const abas = isNovo ? ABAS.filter(a => a.key !== 'historico') : ABAS;
 
   function handleChange(field, value) {
-    if (field === 'cep') cepEditado.current = true;
+    if (field === 'cep') {
+      cepEditado.current = true;
+      setCepStatus(digitos(value).length === 8 ? 'buscando' : null);
+    }
     setForm(f => ({ ...f, [field]: value }));
     if (erros[field]) setErros(prev => ({ ...prev, [field]: undefined }));
   }
@@ -210,30 +184,25 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     cepEditado.current = false;
   }
 
-  function validar() {
-    const e = {};
-    if (!form.nome?.trim()) e.nome = 'Nome obrigatório.';
-    if (!form.cpf?.trim()) e.cpf = 'CPF obrigatório.';
-    else if (!validarCPF(form.cpf)) e.cpf = 'CPF inválido.';
-    if (!form.whatsapp?.trim()) e.whatsapp = 'WhatsApp obrigatório.';
-    else if (![10, 11].includes(digitos(form.whatsapp).length)) e.whatsapp = 'WhatsApp incompleto — informe DDD e número.';
-    if (form.telefone?.trim() && ![10, 11].includes(digitos(form.telefone).length)) e.telefone = 'Telefone incompleto — informe DDD e número.';
-    return e;
+  // Erro em aba fechada não aparece para a recepção: abre a aba do primeiro
+  // campo com erro, na ordem das abas.
+  function mostrarErros(e) {
+    setErros(e);
+    const aba = primeiraAbaComErro(e);
+    if (aba) setAbaAtiva(aba);
   }
 
   async function salvar() {
-    const v = validar();
-    if (Object.keys(v).length) { setErros(v); return; }
+    const v = validarPaciente(form, hojeNaClinica());
+    if (Object.keys(v).length) {
+      mostrarErros(v);
+      setErro('Verifique os campos destacados.');
+      return;
+    }
     setErro('');
     try {
-      // Telefones seguem o mesmo contrato do CPF: só dígitos para a API.
-      const payload = semVazios({
-        ...form,
-        cpf:                 digitos(form.cpf),
-        whatsapp:            digitos(form.whatsapp),
-        telefone:            digitos(form.telefone),
-        validadeCarteirinha: fimDoMes(form.validadeCarteirinha),
-      });
+      // Só os campos do formulário; CPFs e telefones só com dígitos.
+      const payload = montarPayload(form);
       if (isNovo) {
         const res = await criar.mutateAsync(payload);
         // editMode nasce de useState(isNovo) e não reage ao pai trocar de modo
@@ -246,11 +215,15 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
       } else {
         await atualizar.mutateAsync({ id: pacienteId, data: payload });
         setEditMode(false);
+        cepEditado.current = false;
         setToast('Alterações salvas com sucesso!');
         setTimeout(() => setToast(null), 2500);
       }
     } catch (err) {
-      setErro(err?.response?.data?.message || 'Erro ao salvar. Verifique os dados.');
+      // Formato de erro da API: { mensagem, erros?: { campo: texto } }.
+      const data = err?.response?.data;
+      if (data?.erros && Object.keys(data.erros).length) mostrarErros(data.erros);
+      setErro(data?.mensagem || 'Erro ao salvar. Verifique os dados.');
     }
   }
 
@@ -284,10 +257,6 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   }
 
   const isPending = criar.isPending || atualizar.isPending;
-
-  const convenioNomeAtual = form.convenioId
-    ? (convenios.find(c => String(c.id) === String(form.convenioId))?.nome || 'Convênio')
-    : 'Particular';
 
   if (!isNovo && (isLoading || !paciente)) {
     return (
@@ -335,8 +304,8 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
               <div className="ps-name">{isNovo ? (form.nome || 'Novo Paciente') : p.nome}</div>
               <div className="ps-info">
                 <span>🇧🇷</span>
-                {!isNovo && p.cpf && <span>📋 {p.cpf}</span>}
-                {!isNovo && p.whatsapp && <span>📱 {p.whatsapp}</span>}
+                {!isNovo && p.cpf && <span>📋 {mascaraCPF(p.cpf)}</span>}
+                {!isNovo && p.whatsapp && <span>📱 {mascaraTelefone(p.whatsapp)}</span>}
                 <span style={{ padding: '1px 7px', borderRadius: 5, fontSize: 10, fontWeight: 700, background: 'var(--sky-pale)', color: '#1E6FA3', border: '1px solid var(--sky-light)' }}>
                   {p.convenioNome || 'Particular'}
                 </span>
@@ -361,6 +330,9 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
             {abas.map(aba => (
               <button
                 key={aba.key}
+                type="button"
+                role="tab"
+                aria-selected={abaAtiva === aba.key}
                 className={`rv-tab${abaAtiva === aba.key ? ' active' : ''}`}
                 onClick={() => setAbaAtiva(aba.key)}
               >
@@ -385,24 +357,24 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                 <div>
                   <div className="fld-label">Nome completo{isNovo && <span style={{ color: '#C53030' }}> *</span>}</div>
                   {editMode
-                    ? <><input className="edit-input" value={form.nome} onChange={e => handleChange('nome', e.target.value)} placeholder="Nome do paciente" style={erros.nome ? { borderColor: '#FC8181' } : undefined} />{erros.nome && <div style={{ fontSize: 10, color: '#C53030', marginTop: 3 }}>{erros.nome}</div>}</>
+                    ? <><input className="edit-input" aria-label="Nome completo" value={form.nome} onChange={e => handleChange('nome', e.target.value)} placeholder="Nome do paciente" style={erros.nome ? ESTILO_ERRO : undefined} /><MsgErro erro={erros.nome} /></>
                     : <div className="fld-value">{p.nome || <span className="fld-empty">—</span>}</div>}
                 </div>
                 <div>
                   <div className="fld-label">CPF{isNovo && <span style={{ color: '#C53030' }}> *</span>}</div>
                   {editMode
-                    ? <><input className="edit-input" value={form.cpf} onChange={e => handleChange('cpf', mascaraCPF(e.target.value))} placeholder="000.000.000-00" style={erros.cpf ? { borderColor: '#FC8181' } : undefined} />{erros.cpf && <div style={{ fontSize: 10, color: '#C53030', marginTop: 3 }}>{erros.cpf}</div>}</>
-                    : <div className="fld-value">{p.cpf || <span className="fld-empty">—</span>}</div>}
+                    ? <><input className="edit-input" aria-label="CPF" value={form.cpf} onChange={e => handleChange('cpf', mascaraCPF(e.target.value))} placeholder="000.000.000-00" style={erros.cpf ? ESTILO_ERRO : undefined} /><MsgErro erro={erros.cpf} /></>
+                    : <div className="fld-value">{p.cpf ? mascaraCPF(p.cpf) : <span className="fld-empty">—</span>}</div>}
                 </div>
                 <F label="RG" field="rg" form={form} view={p.rg} editMode={editMode} onChange={handleChange} placeholder="Opcional" />
               </div>
 
               <div className="fg3" style={{ marginBottom: 14 }}>
                 <div>
-                  <div className="fld-label">Data de nascimento</div>
+                  <div className="fld-label">Data de nascimento<Obrigatorio quando={editMode} /></div>
                   {editMode
-                    ? <input type="date" className="edit-input" value={form.dataNascimento ? form.dataNascimento.substring(0, 10) : ''} onChange={e => handleChange('dataNascimento', e.target.value)} />
-                    : <div className="fld-value">{p.dataNascimento ? formatData(p.dataNascimento) : <span className="fld-empty">—</span>}</div>}
+                    ? <><input type="date" className="edit-input" aria-label="Data de nascimento" value={form.dataNascimento ? form.dataNascimento.substring(0, 10) : ''} onChange={e => handleChange('dataNascimento', e.target.value)} style={erros.dataNascimento ? ESTILO_ERRO : undefined} /><MsgErro erro={erros.dataNascimento} /></>
+                    : <div className="fld-value">{p.dataNascimento ? formatarDataCalendario(p.dataNascimento) : <span className="fld-empty">—</span>}</div>}
                 </div>
                 <div>
                   <div className="fld-label">Sexo</div>
@@ -457,6 +429,45 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                 <label htmlFor="wppNotif" style={{ fontSize: 12, color: 'var(--navy)', cursor: editMode ? 'pointer' : 'default' }}>
                   Receber notificações por WhatsApp
                 </label>
+              </div>
+            </div>
+          </div>
+
+          {/* RESPONSÁVEL E EMERGÊNCIA */}
+          <div className={`tab-panel${abaAtiva === 'responsavel' ? ' active' : ''}`}>
+            <div className="section">
+              <div className="sec-hd">
+                <span className="sec-title">RESPONSÁVEL LEGAL</span>
+                {!editMode && !isNovo && <span className="sec-edit" onClick={() => setEditMode(true)}>Editar</span>}
+              </div>
+              {editMode && menorNoForm && (
+                <div role="note" style={{ padding: '8px 12px', background: 'var(--sky-pale)', border: '1px solid var(--sky-light)', borderRadius: 8, color: '#1E6FA3', fontSize: 12, marginBottom: 14 }}>
+                  Paciente menor de idade ({idadeForm} {idadeForm === 1 ? 'ano' : 'anos'}): os dados do responsável legal são obrigatórios.
+                </div>
+              )}
+              <div className="fg2" style={{ marginBottom: 14 }}>
+                <F label={<>Nome do responsável<Obrigatorio quando={editMode && menorNoForm} /></>} field="responsavelNome" form={form} view={p.responsavelNome} editMode={editMode} onChange={handleChange} placeholder={menorNoForm ? '' : 'Opcional'} erro={erros.responsavelNome} />
+                <F label={<>CPF do responsável<Obrigatorio quando={editMode && menorNoForm} /></>} field="responsavelCpf" form={form} view={p.responsavelCpf && mascaraCPF(p.responsavelCpf)} editMode={editMode} onChange={handleChange} placeholder="000.000.000-00" mask={mascaraCPF} erro={erros.responsavelCpf} />
+              </div>
+              <div className="fg2">
+                <SelectParentesco label={<>Parentesco<Obrigatorio quando={editMode && menorNoForm} /></>} field="responsavelParentesco" form={form} view={p.responsavelParentesco} editMode={editMode} onChange={handleChange} erro={erros.responsavelParentesco} />
+                <F label={<>Telefone do responsável<Obrigatorio quando={editMode && menorNoForm} /></>} field="responsavelTelefone" form={form} view={p.responsavelTelefone && mascaraTelefone(p.responsavelTelefone)} editMode={editMode} onChange={handleChange} placeholder="(11) 99999-9999" mask={mascaraTelefone} erro={erros.responsavelTelefone} />
+              </div>
+            </div>
+
+            <div className="section">
+              <div className="sec-hd">
+                <span className="sec-title">CONTATO DE EMERGÊNCIA</span>
+              </div>
+              {editMode && (
+                <div style={{ fontSize: 11, color: 'var(--text-soft)', marginBottom: 12 }}>
+                  Opcional. Se preencher, informe ao menos nome e telefone.
+                </div>
+              )}
+              <div className="fg3">
+                <F label="Nome do contato" field="emergenciaNome" form={form} view={p.emergenciaNome} editMode={editMode} onChange={handleChange} erro={erros.emergenciaNome} />
+                <SelectParentesco label="Parentesco do contato" field="emergenciaParentesco" form={form} view={p.emergenciaParentesco} editMode={editMode} onChange={handleChange} erro={erros.emergenciaParentesco} />
+                <F label="Telefone do contato" field="emergenciaTelefone" form={form} view={p.emergenciaTelefone && mascaraTelefone(p.emergenciaTelefone)} editMode={editMode} onChange={handleChange} placeholder="(11) 99999-9999" mask={mascaraTelefone} erro={erros.emergenciaTelefone} />
               </div>
             </div>
           </div>
