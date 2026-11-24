@@ -165,14 +165,18 @@ const preenchido = v => String(v ?? '').trim() !== '';
 /**
  * Erros por campo, na ordem das abas. Objeto vazio = válido.
  * `hoje` em AAAA-MM-DD (use hojeNaClinica()).
+ * `cpfOriginal` (edição): CPF gravado. Se o CPF do form tem os mesmos dígitos,
+ * não valida os verificadores — paciente antigo com CPF inválido não é
+ * bloqueado; a API segue a mesma regra.
  */
-export function validarPaciente(form, hoje) {
+export function validarPaciente(form, hoje, { cpfOriginal } = {}) {
   const e = {};
 
   // Dados pessoais
   if (!preenchido(form.nome)) e.nome = 'Nome obrigatório.';
+  const cpfMantido = cpfOriginal != null && digitos(form.cpf) === digitos(cpfOriginal);
   if (!preenchido(form.cpf)) e.cpf = 'CPF obrigatório.';
-  else if (!validarCPF(form.cpf)) e.cpf = 'CPF inválido.';
+  else if (!cpfMantido && !validarCPF(form.cpf)) e.cpf = 'CPF inválido.';
 
   // Regra 1
   const idade = preenchido(form.dataNascimento) ? calcularIdade(form.dataNascimento, hoje) : null;

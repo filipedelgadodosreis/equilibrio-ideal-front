@@ -193,7 +193,7 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   }
 
   async function salvar() {
-    const v = validarPaciente(form, hojeNaClinica());
+    const v = validarPaciente(form, hojeNaClinica(), { cpfOriginal: isNovo ? undefined : paciente?.cpf });
     if (Object.keys(v).length) {
       mostrarErros(v);
       setErro('Verifique os campos destacados.');
