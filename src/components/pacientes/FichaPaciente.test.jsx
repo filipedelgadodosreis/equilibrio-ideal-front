@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { FichaPaciente } from './FichaPaciente';
 import { pacientesApi } from '../../api/pacientes';
+import { conveniosApi } from '../../api/convenios';
+import { CONVENIOS, HAPVIDA } from '../../test/dadosPacientes';
 import { FORM_VAZIO } from '../../utils/paciente';
 
 vi.mock('../../api/pacientes', () => ({
@@ -288,3 +290,64 @@ describe('FichaPaciente — troca automática de aba no erro', () => {
     expect(await screen.findByText('Convênio inativo.')).toBeInTheDocument();
   });
 });
+
+describe('FichaPaciente — convênio', () => {
+  const carteirinha = () => screen.queryByText('Nº da carteirinha');
+  const plano       = () => screen.getByRole('combobox', { name: 'Plano de saúde' });
+
+  beforeEach(() => conveniosApi.listar.mockResolvedValue({ data: CONVENIOS }));
+
+  async function abrirAbaConvenio(ficha, { editando = true } = {}) {
+    pacientesApi.obter.mockResolvedValue({ data: ficha });
+    const user = userEvent.setup();
+    renderFicha({ pacienteId: 'p1', iniciarEditando: editando });
+    await screen.findByText(ficha.nome, { selector: '.rv-name' });
+    await user.click(aba('Convênio'));
+    return user;
+  }
+
+  it('Particular aparece uma vez só no select e vem selecionado, sem carteirinha', async () => {
+    await abrirAbaConvenio(FICHA_MENOR); // convenioId = Particular
+    await within(plano()).findByRole('option', { name: 'Unimed' });
+
+    const opcoes = within(plano()).getAllByRole('option').map(o => o.textContent);
+    expect(opcoes.filter(o => /Particular/.test(o))).toEqual(['Particular (sem convênio)']);
+    expect(opcoes).toEqual(['Particular (sem convênio)', 'Bradesco Saúde', 'Hapvida Notredame', 'Unimed']);
+    expect(plano()).toHaveValue('');
+    expect(carteirinha()).not.toBeInTheDocument();
+  });
+
+  it('trocar para um convênio mostra a carteirinha e envia o convenioId', async () => {
+    const user = await abrirAbaConvenio(FICHA_MENOR);
+    await within(plano()).findByRole('option', { name: 'Hapvida Notredame' });
+
+    await user.selectOptions(plano(), HAPVIDA);
+    expect(carteirinha()).toBeInTheDocument();
+
+    await salvar(user);
+    await waitFor(() => expect(pacientesApi.atualizar).toHaveBeenCalledTimes(1));
+    expect(pacientesApi.atualizar.mock.calls[0][1].convenioId).toBe(HAPVIDA);
+  });
+
+  it('paciente particular editado sem mexer no convênio continua Particular', async () => {
+    const user = await abrirAbaConvenio(FICHA_MENOR);
+    await within(plano()).findByRole('option', { name: 'Unimed' });
+
+    await salvar(user);
+    await waitFor(() => expect(pacientesApi.atualizar).toHaveBeenCalledTimes(1));
+    expect(pacientesApi.atualizar.mock.calls[0][1].convenioId).toBe(PARTICULAR);
+  });
+
+  it('em visualização: convênio mostra carteirinha, particular não', async () => {
+    await abrirAbaConvenio({ ...FICHA_MENOR, convenioId: HAPVIDA, convenioNome: 'Hapvida Notredame' }, { editando: false });
+    expect(await screen.findByText('Nº da carteirinha')).toBeInTheDocument();
+  });
+
+  it('em visualização: paciente particular não mostra carteirinha', async () => {
+    await abrirAbaConvenio(FICHA_MENOR, { editando: false });
+    await waitFor(() => expect(conveniosApi.listar).toHaveBeenCalled());
+    await screen.findByText('Particular', { selector: '.fld-value' });
+    expect(carteirinha()).not.toBeInTheDocument();
+  });
+});
+

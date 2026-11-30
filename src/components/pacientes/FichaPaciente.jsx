@@ -99,6 +99,14 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   const { data: paciente, isLoading } = usePaciente(pacienteId);
   const { data: historico = [] }      = useHistoricoPaciente(pacienteId);
   const { data: convenios = [] }      = useConvenios();
+
+  // Particular é um convênio (todo paciente tem convenioId), reconhecido pelo
+  // flag ehParticular de GET /convenios. No select ele é a opção "" — que a API
+  // grava como Particular —, sem repetir o item vindo da lista; e não tem
+  // carteirinha.
+  const particularId     = convenios.find(c => c.ehParticular)?.id;
+  const ehParticular     = id => !id || String(id) === String(particularId);
+  const conveniosPagos   = convenios.filter(c => !c.ehParticular);
   const criar     = useCriarPaciente();
   const atualizar = useAtualizarPaciente();
   const altStatus = useAlterarStatusPaciente();
@@ -487,13 +495,13 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
               <div style={{ marginBottom: 14 }}>
                 <div className="fld-label">Plano de saúde</div>
                 {editMode
-                  ? <select className="edit-select" value={form.convenioId || ''} onChange={e => handleChange('convenioId', e.target.value)}>
+                  ? <select className="edit-select" aria-label="Plano de saúde" value={ehParticular(form.convenioId) ? '' : form.convenioId} onChange={e => handleChange('convenioId', e.target.value)}>
                       <option value="">Particular (sem convênio)</option>
-                      {convenios.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                      {conveniosPagos.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
                     </select>
                   : <div className="fld-value">{p.convenioNome || <span className="fld-empty">Particular</span>}</div>}
               </div>
-              {(form.convenioId || p.convenioId) && (
+              {!ehParticular(editMode ? form.convenioId : p.convenioId) && (
                 <div className="fg3">
                   <F label="Nº da carteirinha" field="numeroCarteirinha" form={form} view={p.numeroCarteirinha} editMode={editMode} onChange={handleChange} />
                   <div>
