@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useOutlet } from 'react-router-dom';
-import { usePacientes } from '../hooks/usePacientes';
+import { usePacientes, useConvenios } from '../hooks/usePacientes';
 import { ListaPacientes } from '../components/pacientes/ListaPacientes';
+import {
+  SITUACAO_PADRAO, CONVENIO_TODOS,
+  filtrarPacientes, contarSituacoes, opcoesConvenio,
+} from '../utils/filtrosPacientes';
 
 // Opções de ordenação. `campo` é o dado que cada uma exige: enquanto a API não
 // o projetar no DTO da lista, a opção aparece desabilitada em vez de inerte.
@@ -10,8 +14,6 @@ const ORDENACOES = [
   { key: 'ultima',   label: 'Última consulta',  campo: 'ultimaConsulta' },
   { key: 'cadastro', label: 'Data de cadastro', campo: 'dataCadastro' },
 ];
-
-const temConvenio = p => !!(p.convenioId || p.convenioNome);
 
 // Datas ISO ordenam lexicograficamente na mesma ordem que cronologicamente.
 // Ausentes vão para o fim, para não ocuparem o topo do mais recente.
@@ -30,26 +32,26 @@ function porIsoDesc(campo) {
 // ficha; o item "Pacientes" do menu sempre cai na lista.
 export default function Pacientes() {
   const navigate = useNavigate();
-  const [filtro, setFiltro] = useState('todos');
+  const [situacao, setSituacao] = useState(SITUACAO_PADRAO);
+  const [convenio, setConvenio] = useState(CONVENIO_TODOS);
   const [busca, setBusca]   = useState('');
   const [ordem, setOrdem]   = useState('nome');
   const [data, setData]     = useState(new Date());
   const ficha               = useOutlet({ data, setData });
 
-  // Só a busca vai para a API. O recorte por tipo/status é feito no cliente
-  // para que cada chip exiba a própria contagem a partir de um único conjunto
+  // Só a busca vai para a API. Situação e convênio são recortados no cliente
+  // para que chips e select exibam contagens a partir de um único conjunto
   // — com filtro server-side a lista só conteria o subconjunto ativo.
   // TODO: voltar a filtrar no servidor quando GET /pacientes ganhar paginação;
   // hoje o endpoint devolve o conjunto inteiro, então o custo é aceitável.
   const { data: pacientes = [], isLoading } = usePacientes({ busca: busca || undefined });
+  const { data: convenios = [] }            = useConvenios();
 
-  const contagens = useMemo(() => ({
-    todos: pacientes.length,
-    conv:  pacientes.filter(temConvenio).length,
-    part:  pacientes.filter(p => !temConvenio(p)).length,
-    ativo: pacientes.filter(p => p.ativo).length,
-    inativo: pacientes.filter(p => !p.ativo).length,
-  }), [pacientes]);
+  const contagensSituacao = useMemo(() => contarSituacoes(pacientes), [pacientes]);
+  const opcoesDeConvenio  = useMemo(
+    () => opcoesConvenio(pacientes, convenios, situacao),
+    [pacientes, convenios, situacao],
+  );
 
   const ordenacoes = useMemo(() => ORDENACOES.map(o => ({
     ...o,
@@ -57,17 +59,11 @@ export default function Pacientes() {
   })), [pacientes]);
 
   const visiveis = useMemo(() => {
-    const filtrados = pacientes.filter(p => {
-      if (filtro === 'conv')  return temConvenio(p);
-      if (filtro === 'part')  return !temConvenio(p);
-      if (filtro === 'ativo') return !!p.ativo;
-      if (filtro === 'inativo') return !p.ativo;
-      return true;
-    });
+    const filtrados = filtrarPacientes(pacientes, { situacao, convenio });
     if (ordem === 'ultima')   return [...filtrados].sort(porIsoDesc('ultimaConsulta'));
     if (ordem === 'cadastro') return [...filtrados].sort(porIsoDesc('dataCadastro'));
     return [...filtrados].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
-  }, [pacientes, filtro, ordem]);
+  }, [pacientes, situacao, convenio, ordem]);
 
   function abrirFicha(p, editando = false) {
     navigate(`/pacientes/${p.id}`, editando ? { state: { editar: true } } : undefined);
@@ -80,9 +76,12 @@ export default function Pacientes() {
     <ListaPacientes
       pacientes={visiveis}
       isLoading={isLoading}
-      contagens={contagens}
-      filtroStatus={filtro}
-      onFiltroChange={setFiltro}
+      situacao={situacao}
+      onSituacaoChange={setSituacao}
+      contagensSituacao={contagensSituacao}
+      convenio={convenio}
+      onConvenioChange={setConvenio}
+      opcoesConvenio={opcoesDeConvenio}
       busca={busca}
       onBuscaChange={setBusca}
       ordem={ordem}

@@ -1,21 +1,21 @@
 import Sidebar from '../Sidebar';
 import { dataDeIso } from '../../utils/horarios';
+import { SITUACOES } from '../../utils/filtrosPacientes';
 
-const FILTROS = [
-  { key: 'todos',  label: 'Todos' },
-  { key: 'conv',   label: 'Convênio' },
-  { key: 'part',   label: 'Particular' },
-  { key: 'ativo',  label: 'Ativos' },
-  { key: 'inativo', label: 'Inativos' },
-];
+const ESTILO_SELECT = {
+  border: '1.5px solid var(--border)', borderRadius: 7, padding: '3px 8px',
+  fontFamily: 'var(--font-lato)', fontSize: 11, background: 'var(--sky-mist)',
+  outline: 'none', color: 'var(--text)', height: 28, cursor: 'pointer',
+};
 
 function iniciais(nome = '') {
   return (nome.split(' ').map(w => w[0]).join('').slice(0, 2)).toUpperCase();
 }
 
 export function ListaPacientes({
-  pacientes, isLoading, contagens = {},
-  filtroStatus, onFiltroChange,
+  pacientes, isLoading,
+  situacao, onSituacaoChange, contagensSituacao = {},
+  convenio, onConvenioChange, opcoesConvenio = [],
   busca, onBuscaChange,
   ordem, onOrdemChange, ordenacoes = [],
   onVerFicha, onEditarFicha, onNovoPaciente,
@@ -77,23 +77,38 @@ export function ListaPacientes({
           height: 44, background: '#fff', borderBottom: '1px solid var(--border)',
           display: 'flex', alignItems: 'center', padding: '0 24px', gap: 6, flexShrink: 0,
         }}>
-          {FILTROS.map(f => (
-            <button
-              key={f.key}
-              onClick={() => onFiltroChange(f.key)}
-              style={{
-                padding: '4px 13px',
-                border: `1.5px solid ${filtroStatus === f.key ? 'var(--navy)' : 'var(--border)'}`,
-                borderRadius: 18,
-                background: filtroStatus === f.key ? 'var(--navy)' : '#fff',
-                color: filtroStatus === f.key ? '#fff' : 'var(--text-soft)',
-                fontFamily: 'var(--font-lato)', fontSize: 11, fontWeight: 700, cursor: 'pointer',
-                transition: 'all .15s',
-              }}
-            >
-              {f.label} ({contagens[f.key] ?? 0})
-            </button>
-          ))}
+          {/* Situação */}
+          <div role="group" aria-label="Situação" style={{ display: 'flex', gap: 6 }}>
+            {SITUACOES.map(s => (
+              <button
+                key={s.key}
+                type="button"
+                aria-pressed={situacao === s.key}
+                onClick={() => onSituacaoChange(s.key)}
+                style={{
+                  padding: '4px 13px',
+                  border: `1.5px solid ${situacao === s.key ? 'var(--navy)' : 'var(--border)'}`,
+                  borderRadius: 18,
+                  background: situacao === s.key ? 'var(--navy)' : '#fff',
+                  color: situacao === s.key ? '#fff' : 'var(--text-soft)',
+                  fontFamily: 'var(--font-lato)', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                  transition: 'all .15s',
+                }}
+              >
+                {s.label} ({contagensSituacao[s.key] ?? 0})
+              </button>
+            ))}
+          </div>
+
+          {/* Convênio — contagens respeitam a Situação */}
+          <label style={{ fontSize: 11, color: 'var(--text-soft)', display: 'flex', alignItems: 'center', gap: 6, marginLeft: 12 }}>
+            Convênio
+            <select value={convenio} onChange={e => onConvenioChange(e.target.value)} style={ESTILO_SELECT}>
+              {opcoesConvenio.map(o => (
+                <option key={o.value} value={o.value}>{o.label} ({o.contagem})</option>
+              ))}
+            </select>
+          </label>
 
           <div style={{ flex: 1 }} />
 
@@ -103,11 +118,7 @@ export function ListaPacientes({
             <select
               value={ordem}
               onChange={e => onOrdemChange(e.target.value)}
-              style={{
-                border: '1.5px solid var(--border)', borderRadius: 7, padding: '3px 8px',
-                fontFamily: 'var(--font-lato)', fontSize: 11, background: 'var(--sky-mist)',
-                outline: 'none', color: 'var(--text)', height: 28, cursor: 'pointer',
-              }}
+              style={ESTILO_SELECT}
             >
               {ordenacoes.map(o => (
                 <option key={o.key} value={o.key} disabled={!o.disponivel}>
@@ -129,7 +140,9 @@ export function ListaPacientes({
               <div style={{ fontSize: 32 }}>👥</div>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Nenhum paciente encontrado</div>
               <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>
-                {busca ? 'Tente uma busca diferente.' : 'Cadastre o primeiro paciente.'}
+                {busca ? 'Tente uma busca diferente.'
+                  : contagensSituacao.todos > 0 ? 'Nenhum paciente com os filtros selecionados.'
+                  : 'Cadastre o primeiro paciente.'}
               </div>
             </div>
           ) : (
@@ -180,9 +193,9 @@ export function ListaPacientes({
                     <td style={{ padding: '11px 16px' }}>
                       <span style={{
                         fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6,
-                        background: p.convenioNome ? 'var(--sky-pale)' : '#F2EFFA',
-                        color: p.convenioNome ? '#1E6FA3' : '#6B52A8',
-                        border: `1px solid ${p.convenioNome ? 'var(--sky-light)' : '#C4B5F4'}`,
+                        background: p.convenioEhParticular ? '#F2EFFA' : 'var(--sky-pale)',
+                        color: p.convenioEhParticular ? '#6B52A8' : '#1E6FA3',
+                        border: `1px solid ${p.convenioEhParticular ? '#C4B5F4' : 'var(--sky-light)'}`,
                       }}>
                         {p.convenioNome || 'Particular'}
                       </span>
