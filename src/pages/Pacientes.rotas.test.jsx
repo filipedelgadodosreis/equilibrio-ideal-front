@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
-import { AppRoutes } from '../App';
-import { AuthProvider } from '../context/AuthContext';
 import { pacientesApi } from '../api/pacientes';
+import { renderApp, logarComoRecepcao } from '../test/renderApp';
 
 // Rotas reais do App (PrivateRoute, Sidebar, Pacientes, FichaPacienteRota);
 // só a camada de API é falsa.
@@ -24,7 +21,7 @@ const PARTICULAR = '30000000-0000-0000-0000-000000000001';
 
 const LISTA = [
   { id: 'p1', nome: 'Lia Souza', cpf: '52998224725', whatsapp: '11981797291', email: null,
-    convenioNome: 'Particular', ativo: true, dataCadastro: '2026-01-10T12:00:00Z',
+    convenioId: PARTICULAR, convenioNome: 'Particular', convenioEhParticular: true, ativo: true, dataCadastro: '2026-01-10T12:00:00Z',
     ultimaConsulta: null, totalConsultas: 0 },
 ];
 
@@ -33,39 +30,6 @@ const FICHA = {
   whatsapp: '11981797291', ativo: true, convenioId: PARTICULAR, convenioNome: 'Particular',
   criadoEm: '2026-01-10T12:00:00Z', notificaWhatsapp: true,
 };
-
-// Sessão de recepção: o AuthProvider só decodifica o JWT do localStorage.
-function logarComoRecepcao() {
-  const b64 = o => btoa(JSON.stringify(o));
-  const payload = { sub: 'u1', nome: 'Recepção', cpf: '1', role: 'Recepcao', exp: Math.floor(Date.now() / 1000) + 3600 };
-  localStorage.setItem('eq_token', `${b64({ alg: 'HS256' })}.${b64(payload)}.x`);
-}
-
-// Mostra a rota atual e simula o botão Voltar do navegador.
-function Sonda() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  return (
-    <>
-      <div data-testid="rota">{location.pathname}</div>
-      <button type="button" onClick={() => navigate(-1)}>voltar-navegador</button>
-    </>
-  );
-}
-
-function renderApp(url) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[url]}>
-        <AuthProvider>
-          <AppRoutes />
-          <Sonda />
-        </AuthProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
 
 const rota       = () => screen.getByTestId('rota').textContent;
 const menu       = nome => screen.getByRole('link', { name: new RegExp(nome) });
