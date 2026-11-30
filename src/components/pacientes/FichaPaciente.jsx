@@ -93,7 +93,7 @@ function SelectParentesco({ label, field, form, view, editMode, onChange, erro }
   );
 }
 
-export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = false, onVoltar, onSalvo, selectedDate, onDateChange }) {
+export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = false, mensagemInicial = null, onVoltar, onSalvo, selectedDate, onDateChange }) {
   const navigate = useNavigate();
 
   const { data: paciente, isLoading } = usePaciente(pacienteId);
@@ -108,7 +108,9 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   const [form, setForm]                       = useState(FORM_VAZIO);
   const [erros, setErros]                     = useState({});
   const [erro, setErro]                       = useState('');
-  const [toast, setToast]                     = useState(null);
+  // mensagemInicial: aviso que chega pela navegação (ex.: cadastro concluído
+  // em /pacientes/novo → ficha em /pacientes/:id, que é outra montagem).
+  const [toast, setToast]                     = useState(mensagemInicial);
   const [confirmInativar, setConfirmInativar] = useState(false);
   const [cepStatus, setCepStatus]             = useState(null); // 'buscando' | 'nao-encontrado' | 'erro'
   const cepEditado                            = useRef(false);
@@ -131,6 +133,13 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   // externo. Só preenche o que vier não-vazio, para não apagar o que já foi
   // digitado (há CEPs que não trazem logradouro). Falha nunca bloqueia nada:
   // os campos seguem editáveis à mão.
+  // Todo aviso some sozinho; trocar de aviso reinicia a contagem.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   useEffect(() => {
     // Só consulta CEP que a pessoa digitou. Sem isso, abrir a ficha em modo
     // edição sobrescreveria um endereço já corrigido à mão pelo valor canônico
@@ -211,13 +220,11 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
         setEditMode(false);
         setToast('Paciente cadastrado com sucesso!');
         onSalvo?.(res.data);
-        setTimeout(() => setToast(null), 2500);
       } else {
         await atualizar.mutateAsync({ id: pacienteId, data: payload });
         setEditMode(false);
         cepEditado.current = false;
         setToast('Alterações salvas com sucesso!');
-        setTimeout(() => setToast(null), 2500);
       }
     } catch (err) {
       // Formato de erro da API: { mensagem, erros?: { campo: texto } }.
@@ -232,7 +239,6 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     if (paciente.ativo) { setConfirmInativar(true); return; }
     await altStatus.mutateAsync({ id: pacienteId, ativo: true });
     setToast('Paciente reativado!');
-    setTimeout(() => setToast(null), 2000);
   }
 
   async function confirmarInativacao() {
@@ -243,7 +249,6 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     // desligado neste caminho.
     setEditMode(false);
     setToast('Paciente inativado.');
-    setTimeout(() => setToast(null), 2000);
   }
 
   function agendar() {

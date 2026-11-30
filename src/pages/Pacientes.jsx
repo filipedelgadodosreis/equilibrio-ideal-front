@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useNavigate, useOutlet } from 'react-router-dom';
 import { usePacientes } from '../hooks/usePacientes';
 import { ListaPacientes } from '../components/pacientes/ListaPacientes';
-import { FichaPaciente } from '../components/pacientes/FichaPaciente';
 
 // Opções de ordenação. `campo` é o dado que cada uma exige: enquanto a API não
 // o projetar no DTO da lista, a opção aparece desabilitada em vez de inerte.
@@ -25,14 +25,16 @@ function porIsoDesc(campo) {
   };
 }
 
+// Layout de /pacientes: a ficha (/pacientes/novo e /pacientes/:id) é rota
+// filha. Filtro, busca e ordem ficam aqui, então sobrevivem à ida e volta da
+// ficha; o item "Pacientes" do menu sempre cai na lista.
 export default function Pacientes() {
-  const [modo, setModo]    = useState('lista'); // 'lista' | 'ficha' | 'novo'
-  const [paciente, setPac] = useState(null);
-  const [editarAoAbrir, setEditarAoAbrir] = useState(false);
+  const navigate = useNavigate();
   const [filtro, setFiltro] = useState('todos');
   const [busca, setBusca]   = useState('');
   const [ordem, setOrdem]   = useState('nome');
   const [data, setData]     = useState(new Date());
+  const ficha               = useOutlet({ data, setData });
 
   // Só a busca vai para a API. O recorte por tipo/status é feito no cliente
   // para que cada chip exiba a própria contagem a partir de um único conjunto
@@ -67,23 +69,12 @@ export default function Pacientes() {
     return [...filtrados].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
   }, [pacientes, filtro, ordem]);
 
-  function abrirFicha(p, editando = false) { setPac(p); setEditarAoAbrir(editando); setModo('ficha'); }
-  function abrirNovo()   { setPac(null); setEditarAoAbrir(false); setModo('novo'); }
-  function voltarLista() { setPac(null); setEditarAoAbrir(false); setModo('lista'); }
-
-  if (modo === 'ficha' || modo === 'novo') {
-    return (
-      <FichaPaciente
-        pacienteId={paciente?.id ?? null}
-        isNovo={modo === 'novo'}
-        iniciarEditando={editarAoAbrir}
-        onVoltar={voltarLista}
-        onSalvo={(criado) => { setPac(criado); setEditarAoAbrir(false); setModo('ficha'); }}
-        selectedDate={data}
-        onDateChange={setData}
-      />
-    );
+  function abrirFicha(p, editando = false) {
+    navigate(`/pacientes/${p.id}`, editando ? { state: { editar: true } } : undefined);
   }
+  function abrirNovo() { navigate('/pacientes/novo'); }
+
+  if (ficha) return ficha;
 
   return (
     <ListaPacientes
