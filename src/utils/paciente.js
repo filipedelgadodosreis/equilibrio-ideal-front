@@ -38,7 +38,8 @@ export const ABAS = [
   { key: 'convenio',    label: 'Convênio' },
   { key: 'endereco',    label: 'Endereço' },
   { key: 'obs',         label: 'Observações' },
-  { key: 'historico',   label: 'Histórico de consultas' },
+  { key: 'documentos',  label: 'Documentos' },
+  { key: 'historico',   label: 'Consultas' },
 ];
 
 const ABA_DO_CAMPO = {

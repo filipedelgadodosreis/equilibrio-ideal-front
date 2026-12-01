@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import Sidebar from '../Sidebar';
 import {
   usePaciente, useHistoricoPaciente,
@@ -15,14 +13,10 @@ import {
   hojeNaClinica, calcularIdade, ehMenor, formatarDataCalendario,
 } from '../../utils/paciente';
 import { EtiquetaConvenio, EtiquetaStatus } from './Etiquetas';
+import { ProximaConsulta } from './ProximaConsulta';
+import { AbaConsultas } from './AbaConsultas';
+import { AbaDocumentos } from './AbaDocumentos';
 import './FichaPaciente.css';
-
-const STATUS_HIST = {
-  Realizado: { bg: 'var(--green-pale)', color: '#1A6A42',        border: 'var(--green-bdr)' },
-  Cancelado:  { bg: '#FFF5F5',          color: '#C53030',         border: '#FED7D7' },
-  Agendado:   { bg: 'var(--sky-pale)',   color: '#1E6FA3',         border: 'var(--sky-light)' },
-  Falta:      { bg: 'var(--fono-bg)',    color: 'var(--fono-txt)', border: 'var(--fono)' },
-};
 
 const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
              'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
@@ -182,7 +176,8 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     return () => { cancelado = true; };
   }, [form.cep, editMode]);
 
-  const abas = isNovo ? ABAS.filter(a => a.key !== 'historico') : ABAS;
+  // Consultas e Documentos dependem do paciente já existir.
+  const abas = isNovo ? ABAS.filter(a => a.key !== 'historico' && a.key !== 'documentos') : ABAS;
 
   function handleChange(field, value) {
     if (field === 'cep') {
@@ -346,14 +341,16 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                 />
               </div>
             </div>
+            {!isNovo && <ProximaConsulta consulta={p.proximaConsulta} />}
             <div className="ps-stats">
-              {['Consultas', 'Realizadas', 'Agendadas'].map(label => (
+              {['Consultas', 'Realizadas', 'Agendadas', 'Faltas'].map(label => (
                 <div key={label} className="ps-stat">
                   <div className="ps-stat-n">
                     {isNovo ? 0
                       : label === 'Consultas'  ? historico.length
                       : label === 'Realizadas' ? historico.filter(h => h.status === 'Realizado').length
-                      :                          historico.filter(h => h.status === 'Agendado').length}
+                      : label === 'Agendadas'  ? historico.filter(h => h.status === 'Agendado').length
+                      :                          (p.totalFaltas ?? 0)}
                   </div>
                   <div className="ps-stat-l">{label}</div>
                 </div>
@@ -619,49 +616,17 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
             </div>
           </div>
 
-          {/* HISTÓRICO */}
+          {/* CONSULTAS (só leitura) */}
           {!isNovo && (
             <div className={`tab-panel${abaAtiva === 'historico' ? ' active' : ''}`}>
-              <div className="section">
-                <div className="sec-hd">
-                  <span className="sec-title">HISTÓRICO DE CONSULTAS</span>
-                </div>
-                {historico.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text-soft)', fontSize: 13 }}>
-                    Nenhuma consulta registrada.
-                  </div>
-                ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: 'var(--sky-mist)' }}>
-                        {['Data', 'Especialidade', 'Profissional', 'Convênio', 'Status'].map(h => (
-                          <th key={h} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 9.5, fontWeight: 700, letterSpacing: '.1em', textTransform: 'uppercase', color: 'var(--text-soft)', borderBottom: '1.5px solid var(--border)', whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historico.map(h => {
-                        const st = STATUS_HIST[h.status] || STATUS_HIST.Agendado;
-                        return (
-                          <tr key={h.id} style={{ borderBottom: '1px solid rgba(212,232,242,.5)' }}>
-                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--navy)', whiteSpace: 'nowrap' }}>
-                              {format(new Date(h.dataHora), 'dd/MM/yyyy HH:mm', { locale: ptBR })}
-                            </td>
-                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--navy)' }}>{h.especialidade}</td>
-                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--navy)' }}>{h.profissionalNome}</td>
-                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--navy)' }}>{h.convenioNome || 'Particular'}</td>
-                            <td style={{ padding: '10px 14px' }}>
-                              <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
-                                {h.status}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-              </div>
+              <AbaConsultas historico={historico} />
+            </div>
+          )}
+
+          {/* DOCUMENTOS — monta só com a aba aberta, para não consultar o bucket à toa */}
+          {!isNovo && abaAtiva === 'documentos' && (
+            <div className="tab-panel active">
+              <AbaDocumentos pacienteId={pacienteId} />
             </div>
           )}
 
