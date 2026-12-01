@@ -1,10 +1,7 @@
-// Filtros da lista de pacientes: Situação (chips) e Convênio (select),
-// independentes e combináveis. Regras puras, sem React.
-//
-// Particular é um convênio como os outros (todo paciente tem convenioId) e é
-// reconhecido pelo flag da API — convenioEhParticular na listagem de
-// pacientes, ehParticular em GET /convenios —, nunca pelo nome nem por
-// convenioId nulo.
+// Lista de pacientes paginada na API (GET /pacientes com situacao, convenioId,
+// ordem, pagina, tamanhoPagina). Aqui só ficam as regras puras de montar os
+// parâmetros, as opções do select e a faixa "x–y de N"; filtrar, contar e
+// ordenar é trabalho do servidor.
 
 export const SITUACOES = [
   { key: 'ativos',   label: 'Ativos' },
@@ -12,52 +9,58 @@ export const SITUACOES = [
   { key: 'todos',    label: 'Todos' },
 ];
 
-export const SITUACAO_PADRAO      = 'ativos';
-export const CONVENIO_TODOS       = 'todos';
-export const CONVENIO_PARTICULAR  = 'particular';
+export const ORDENACOES = [
+  { key: 'nome',     label: 'Nome A–Z' },
+  { key: 'ultima',   label: 'Última consulta' },
+  { key: 'cadastro', label: 'Data de cadastro' },
+];
 
-export function naSituacao(p, situacao) {
-  if (situacao === 'ativos')   return !!p.ativo;
-  if (situacao === 'inativos') return !p.ativo;
-  return true;
-}
+export const SITUACAO_PADRAO = 'ativos';
+export const CONVENIO_TODOS  = 'todos';
+export const ORDEM_PADRAO    = 'nome';
+export const TAMANHO_PAGINA  = 50;
 
-/** convenio: 'todos' | 'particular' | id de um convênio. */
-export function noConvenio(p, convenio) {
-  if (convenio === CONVENIO_TODOS)      return true;
-  if (convenio === CONVENIO_PARTICULAR) return p.convenioEhParticular === true;
-  return String(p.convenioId) === String(convenio);
-}
-
-export function filtrarPacientes(pacientes, { situacao, convenio }) {
-  return pacientes.filter(p => naSituacao(p, situacao) && noConvenio(p, convenio));
-}
-
-/** Contagem de cada chip de Situação, sobre o conjunto inteiro. */
-export function contarSituacoes(pacientes) {
-  return Object.fromEntries(
-    SITUACOES.map(s => [s.key, pacientes.filter(p => naSituacao(p, s.key)).length]),
-  );
+/** Query string de GET /pacientes no formato paginado. */
+export function paramsDaLista({ busca, situacao, convenio, ordem, pagina }) {
+  return {
+    busca:         busca?.trim() || undefined,
+    situacao,
+    convenioId:    convenio && convenio !== CONVENIO_TODOS ? convenio : undefined,
+    ordem,
+    pagina,
+    tamanhoPagina: TAMANHO_PAGINA,
+  };
 }
 
 /**
- * Opções do select de Convênio, com contagem respeitando a Situação:
- * Todos, Particular e os demais convênios cadastrados em ordem alfabética
- * (inclusive os sem paciente, com zero).
+ * Opções do select de Convênio a partir de contagens.convenios da API (que
+ * já respeitam busca e situação): Todos, Particular (pelo ehParticular, não
+ * pelo nome) e os demais em ordem alfabética, inclusive com zero.
  */
-export function opcoesConvenio(pacientes, convenios, situacao) {
-  const daSituacao = pacientes.filter(p => naSituacao(p, situacao));
-  const contar     = convenio => daSituacao.filter(p => noConvenio(p, convenio)).length;
-
-  const outros = convenios
+export function opcoesConvenio(contagens, situacao) {
+  const convenios  = contagens?.convenios ?? [];
+  const particular = convenios.find(c => c.ehParticular);
+  const outros     = convenios
     .filter(c => !c.ehParticular)
     .slice()
-    .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'))
-    .map(c => ({ value: String(c.id), label: c.nome, contagem: contar(String(c.id)) }));
+    .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
 
   return [
-    { value: CONVENIO_TODOS,      label: 'Todos',      contagem: daSituacao.length },
-    { value: CONVENIO_PARTICULAR, label: 'Particular', contagem: contar(CONVENIO_PARTICULAR) },
-    ...outros,
+    { value: CONVENIO_TODOS, label: 'Todos', contagem: contagens?.situacao?.[situacao] ?? 0 },
+    ...(particular
+      ? [{ value: String(particular.convenioId), label: 'Particular', contagem: particular.quantidade }]
+      : []),
+    ...outros.map(c => ({ value: String(c.convenioId), label: c.nome, contagem: c.quantidade })),
   ];
+}
+
+/** "x–y de N" e se há página anterior/próxima. */
+export function faixaDaPagina({ pagina = 1, tamanhoPagina = TAMANHO_PAGINA, total = 0 } = {}) {
+  const inicio = total === 0 ? 0 : (pagina - 1) * tamanhoPagina + 1;
+  const fim    = Math.min(pagina * tamanhoPagina, total);
+  return {
+    inicio, fim, total,
+    temAnterior: pagina > 1,
+    temProxima:  pagina * tamanhoPagina < total,
+  };
 }

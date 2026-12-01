@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { pacientesApi } from '../api/pacientes';
 import { conveniosApi } from '../api/convenios';
 
@@ -7,6 +7,17 @@ export function usePacientes(filtros = {}) {
     queryKey: ['pacientes', filtros],
     queryFn:  () => pacientesApi.listar(filtros),
     select:   (res) => res.data,
+  });
+}
+
+// Lista paginada. keepPreviousData: ao trocar de página ou filtro a página
+// anterior continua na tela até a nova chegar, sem piscar "Carregando".
+export function usePacientesPaginados(params) {
+  return useQuery({
+    queryKey:        ['pacientes', 'pagina', params],
+    queryFn:         () => pacientesApi.listarPaginado(params),
+    select:          (res) => res.data,
+    placeholderData: keepPreviousData,
   });
 }
 
