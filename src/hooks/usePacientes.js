@@ -77,7 +77,7 @@ export function useAtualizarPaciente() {
 export function useAlterarStatusPaciente() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ativo }) => pacientesApi.alterarStatus(id, ativo),
+    mutationFn: ({ id, ativo, motivo, observacao }) => pacientesApi.alterarStatus(id, ativo, motivo, observacao),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['pacientes'] });
       // A ficha lê ['paciente', id], que não casa por prefixo com ['pacientes'].

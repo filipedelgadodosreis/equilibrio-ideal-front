@@ -8,6 +8,8 @@ export const pacientesApi = {
   obter:         (id)        => client.get(`/pacientes/${id}`),
   criar:         (data)      => client.post('/pacientes', data),
   atualizar:     (id, data)  => client.put(`/pacientes/${id}`, data),
-  alterarStatus: (id, ativo) => client.patch(`/pacientes/${id}/status`, { ativo }),
+  // motivo/observacao só na inativação; reativar limpa os dois na API.
+  alterarStatus: (id, ativo, motivo, observacao) =>
+    client.patch(`/pacientes/${id}/status`, { ativo, motivo, observacao }),
   historico:     (id)        => client.get(`/pacientes/${id}/historico`),
 };

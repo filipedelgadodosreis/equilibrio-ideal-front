@@ -3,6 +3,8 @@
 // cadastro-pacientes.html (branch main): .tag, .tag.conv, .tag.part,
 // .tag.active, .tag.inactive.
 
+import { formatarDataCalendario } from '../../utils/paciente';
+
 const BASE = {
   display: 'inline-block', padding: '2px 9px', borderRadius: 8,
   fontSize: 10, fontWeight: 700, whiteSpace: 'nowrap',
@@ -29,11 +31,18 @@ export function EtiquetaConvenio({ nome, ehParticular }) {
   );
 }
 
-export function EtiquetaStatus({ ativo }) {
+/**
+ * Inativo pode trazer motivo e data (ficha): "⊘ Inativo · Alta · 23/11/2026",
+ * com a descrição livre no tooltip. Sem motivo (inativados antes disso ou
+ * na lista), só "⊘ Inativo".
+ */
+export function EtiquetaStatus({ ativo, motivo, data, observacao }) {
+  const detalhes = ativo ? [] : [motivo, data && formatarDataCalendario(data)].filter(Boolean);
   return (
     <span data-etiqueta={ativo ? 'ativo' : 'inativo'}
+          title={!ativo && observacao ? observacao : undefined}
           style={{ ...BASE, ...(ativo ? CORES.ativo : CORES.inativo) }}>
-      {ativo ? '● Ativo' : '⊘ Inativo'}
+      {ativo ? '● Ativo' : ['⊘ Inativo', ...detalhes].join(' · ')}
     </span>
   );
 }

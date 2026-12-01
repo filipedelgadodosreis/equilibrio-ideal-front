@@ -8,6 +8,10 @@ export const MAIORIDADE   = 18;
 export const IDADE_MAXIMA = 130;
 export const FUSO_CLINICA = 'America/Sao_Paulo';
 
+export const MOTIVOS_INATIVACAO = [
+  'Alta', 'Desistência', 'Mudança', 'Troca de convênio', 'Óbito', 'Outro',
+];
+
 export const PARENTESCOS = [
   'Mãe', 'Pai', 'Avó', 'Avô', 'Tio(a)', 'Irmão(ã)',
   'Cônjuge', 'Filho(a)', 'Tutor(a) legal', 'Outro',
@@ -163,6 +167,14 @@ export function formatarDataCalendario(aaaaMMdd) {
 const preenchido = v => String(v ?? '').trim() !== '';
 
 /**
+ * CPF do paciente é opcional só para menor de 18 cujo responsável legal tem
+ * CPF válido (mesma regra da API). Usado na validação e no asterisco.
+ */
+export function cpfOpcional(form, hoje) {
+  return ehMenor(form.dataNascimento, hoje) && validarCPF(form.responsavelCpf ?? '');
+}
+
+/**
  * Erros por campo, na ordem das abas. Objeto vazio = válido.
  * `hoje` em AAAA-MM-DD (use hojeNaClinica()).
  * `cpfOriginal` (edição): CPF gravado. Se o CPF do form tem os mesmos dígitos,
@@ -175,7 +187,12 @@ export function validarPaciente(form, hoje, { cpfOriginal } = {}) {
   // Dados pessoais
   if (!preenchido(form.nome)) e.nome = 'Nome obrigatório.';
   const cpfMantido = cpfOriginal != null && digitos(form.cpf) === digitos(cpfOriginal);
-  if (!preenchido(form.cpf)) e.cpf = 'CPF obrigatório.';
+  if (!preenchido(form.cpf)) {
+    if (!cpfOpcional(form, hoje))
+      e.cpf = ehMenor(form.dataNascimento, hoje)
+        ? 'CPF obrigatório — ou informe o responsável legal com CPF válido.'
+        : 'CPF obrigatório.';
+  }
   else if (!cpfMantido && !validarCPF(form.cpf)) e.cpf = 'CPF inválido.';
 
   // Regra 1

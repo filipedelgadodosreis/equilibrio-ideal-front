@@ -9,7 +9,7 @@ import {
   useCriarPaciente, useConvenios,
 } from '../../hooks/usePacientes';
 import {
-  ABAS, PARENTESCOS, FORM_VAZIO,
+  ABAS, PARENTESCOS, FORM_VAZIO, MOTIVOS_INATIVACAO, cpfOpcional,
   digitos, mascaraCPF, mascaraTelefone,
   validarPaciente, primeiraAbaComErro, montarPayload, formDoPaciente,
   hojeNaClinica, calcularIdade, ehMenor, formatarDataCalendario,
@@ -121,6 +121,7 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
   // em /pacientes/novo → ficha em /pacientes/:id, que é outra montagem).
   const [toast, setToast]                     = useState(mensagemInicial);
   const [confirmInativar, setConfirmInativar] = useState(false);
+  const [inativacao, setInativacao]           = useState({ motivo: '', observacao: '', erro: '' });
   const [cepStatus, setCepStatus]             = useState(null); // 'buscando' | 'nao-encontrado' | 'erro'
   const cepEditado                            = useRef(false);
 
@@ -250,9 +251,27 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     setToast('Paciente reativado!');
   }
 
-  async function confirmarInativacao() {
+  const inativacaoValida = !!inativacao.motivo &&
+    (inativacao.motivo !== 'Outro' || inativacao.observacao.trim() !== '');
+
+  function fecharInativacao() {
     setConfirmInativar(false);
-    await altStatus.mutateAsync({ id: pacienteId, ativo: false });
+    setInativacao({ motivo: '', observacao: '', erro: '' });
+  }
+
+  async function confirmarInativacao() {
+    if (!inativacaoValida) return;
+    try {
+      await altStatus.mutateAsync({
+        id: pacienteId, ativo: false,
+        motivo: inativacao.motivo, observacao: inativacao.observacao.trim() || undefined,
+      });
+    } catch (err) {
+      // Modal continua aberto com o erro da API ({ mensagem, erros }).
+      setInativacao(i => ({ ...i, erro: err?.response?.data?.mensagem || 'Não foi possível inativar.' }));
+      return;
+    }
+    fecharInativacao();
     // Inativar encerra a edição, como salvar. Aqui não é o caso do cadastro
     // (estado preso na inicialização): editMode simplesmente nunca era
     // desligado neste caminho.
@@ -298,7 +317,7 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
             <button className="btn-back" onClick={onVoltar}>← Voltar</button>
             <span className="rv-name">{isNovo ? 'Novo Paciente' : p.nome}</span>
             {!isNovo && !p.ativo && (
-              <EtiquetaStatus ativo={false} />
+              <EtiquetaStatus ativo={false} motivo={p.motivoInativacao} data={p.inativadoEm} observacao={p.observacaoInativacao} />
             )}
             <div style={{ flex: 1 }} />
             <button className="btn-agendar" onClick={agendar}>📅 Agendar consulta</button>
@@ -377,10 +396,13 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                     : <div className="fld-value">{p.nome || <span className="fld-empty">—</span>}</div>}
                 </div>
                 <div>
-                  <div className="fld-label">CPF{isNovo && <span style={{ color: '#C53030' }}> *</span>}</div>
+                  <div className="fld-label">CPF<Obrigatorio quando={editMode && !cpfOpcional(form, hoje)} /></div>
                   {editMode
                     ? <><input className="edit-input" aria-label="CPF" value={form.cpf} onChange={e => handleChange('cpf', mascaraCPF(e.target.value))} placeholder="000.000.000-00" style={erros.cpf ? ESTILO_ERRO : undefined} /><MsgErro erro={erros.cpf} /></>
                     : <div className="fld-value">{p.cpf ? mascaraCPF(p.cpf) : <span className="fld-empty">—</span>}</div>}
+                  {editMode && !form.cpf && cpfOpcional(form, hoje) && (
+                    <div style={{ fontSize: 10, color: 'var(--text-soft)', marginTop: 3 }}>Opcional: menor com responsável legal de CPF válido.</div>
+                  )}
                 </div>
                 <F label="RG" field="rg" form={form} view={p.rg} editMode={editMode} onChange={handleChange} placeholder="Opcional" />
               </div>
@@ -457,8 +479,9 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                 {!editMode && !isNovo && <span className="sec-edit" onClick={() => setEditMode(true)}>Editar</span>}
               </div>
               {editMode && menorNoForm && (
-                <div role="note" style={{ padding: '8px 12px', background: 'var(--sky-pale)', border: '1px solid var(--sky-light)', borderRadius: 8, color: '#1E6FA3', fontSize: 12, marginBottom: 14 }}>
+                <div role="note" aria-label="Responsável obrigatório" style={{ padding: '8px 12px', background: 'var(--sky-pale)', border: '1px solid var(--sky-light)', borderRadius: 8, color: '#1E6FA3', fontSize: 12, marginBottom: 14 }}>
                   Paciente menor de idade ({idadeForm} {idadeForm === 1 ? 'ano' : 'anos'}): os dados do responsável legal são obrigatórios.
+                  {' '}Com o CPF do responsável preenchido, o CPF do paciente fica opcional.
                 </div>
               )}
               <div className="fg2" style={{ marginBottom: 14 }}>
@@ -575,15 +598,19 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
           <div className={`tab-panel${abaAtiva === 'obs' ? ' active' : ''}`}>
             <div className="section">
               <div className="sec-hd">
-                <span className="sec-title">OBSERVAÇÕES CLÍNICAS</span>
+                <span className="sec-title">OBSERVAÇÕES ADMINISTRATIVAS</span>
                 {!editMode && !isNovo && <span className="sec-edit" onClick={() => setEditMode(true)}>Editar</span>}
+              </div>
+              <div role="note" aria-label="Aviso das observações" style={{ padding: '8px 12px', background: '#FFFAF0', border: '1px solid #FBD38D', borderRadius: 8, color: '#975A16', fontSize: 12, marginBottom: 12 }}>
+                Não registre aqui informações clínicas — use o prontuário.
               </div>
               {editMode
                 ? <textarea
                     className="edit-textarea"
                     value={form.observacoes || ''}
                     onChange={e => handleChange('observacoes', e.target.value)}
-                    placeholder="Anotações clínicas, alergias, informações relevantes..."
+                    aria-label="Observações administrativas"
+                    placeholder="Ex.: prefere atendimento à tarde, contato preferencial, combinados de pagamento…"
                     style={{ height: 120, resize: 'vertical' }}
                   />
                 : <div className="fld-value" style={{ lineHeight: 1.7 }}>
@@ -660,16 +687,35 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
       {/* Modal confirmação inativação */}
       {confirmInativar && (
         <>
-          <div onClick={() => setConfirmInativar(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(27,58,92,.4)', backdropFilter: 'blur(2px)', zIndex: 200 }} />
-          <div style={{ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', zIndex: 201, background: '#fff', borderRadius: 14, boxShadow: '0 20px 50px rgba(27,58,92,.2)', width: 420, padding: '28px 28px 20px', fontFamily: 'Lato, sans-serif' }}>
+          <div onClick={fecharInativacao} style={{ position: 'fixed', inset: 0, background: 'rgba(27,58,92,.4)', backdropFilter: 'blur(2px)', zIndex: 200 }} />
+          <div role="dialog" aria-label="Inativar paciente" style={{ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', zIndex: 201, background: '#fff', borderRadius: 14, boxShadow: '0 20px 50px rgba(27,58,92,.2)', width: 420, padding: '28px 28px 20px', fontFamily: 'Lato, sans-serif' }}>
             <div style={{ fontFamily: 'Playfair Display, serif', fontSize: 18, color: 'var(--navy)', marginBottom: 10 }}>Inativar paciente</div>
             <p style={{ fontSize: 13, color: 'var(--text-soft)', lineHeight: 1.6, margin: 0 }}>
               Tem certeza que deseja inativar <strong style={{ color: 'var(--navy)' }}>{p.nome}</strong>?<br />
               O histórico é preservado e pode ser reativado a qualquer momento.
             </p>
+            <label style={{ display: 'block', marginTop: 16 }}>
+              <span className="fld-label">Motivo <span style={{ color: '#C53030' }}>*</span></span>
+              <select className="edit-select" value={inativacao.motivo}
+                      onChange={e => setInativacao(i => ({ ...i, motivo: e.target.value, erro: '' }))}>
+                <option value="">Selecione...</option>
+                {MOTIVOS_INATIVACAO.map(m => <option key={m}>{m}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'block', marginTop: 12 }}>
+              <span className="fld-label">
+                Descrição{inativacao.motivo === 'Outro' ? <span style={{ color: '#C53030' }}> *</span> : ' (opcional)'}
+              </span>
+              <textarea className="edit-textarea" maxLength={500} value={inativacao.observacao}
+                        onChange={e => setInativacao(i => ({ ...i, observacao: e.target.value, erro: '' }))}
+                        style={{ height: 60, resize: 'vertical' }} />
+            </label>
+            {inativacao.erro && (
+              <div role="alert" style={{ marginTop: 10, fontSize: 12, color: '#C53030' }}>{inativacao.erro}</div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
-              <button onClick={() => setConfirmInativar(false)} style={{ padding: '8px 16px', border: '1.5px solid var(--border)', borderRadius: 7, background: '#fff', color: 'var(--text-soft)', fontFamily: 'Lato, sans-serif', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={confirmarInativacao} style={{ padding: '8px 16px', border: 'none', borderRadius: 7, background: '#C53030', color: '#fff', fontFamily: 'Lato, sans-serif', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Inativar</button>
+              <button onClick={fecharInativacao} style={{ padding: '8px 16px', border: '1.5px solid var(--border)', borderRadius: 7, background: '#fff', color: 'var(--text-soft)', fontFamily: 'Lato, sans-serif', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={confirmarInativacao} disabled={!inativacaoValida || altStatus.isPending} style={{ padding: '8px 16px', border: 'none', borderRadius: 7, background: '#C53030', color: '#fff', fontFamily: 'Lato, sans-serif', fontSize: 12, fontWeight: 700, cursor: inativacaoValida ? 'pointer' : 'default', opacity: inativacaoValida ? 1 : 0.5 }}>Inativar</button>
             </div>
           </div>
         </>
