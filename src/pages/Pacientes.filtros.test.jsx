@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { pacientesApi } from '../api/pacientes';
 import { conveniosApi } from '../api/convenios';
 import { renderApp, logarComoRecepcao } from '../test/renderApp';
-import { PACIENTES, CONVENIOS, HAPVIDA } from '../test/dadosPacientes';
+import { apiFalsaPacientes } from '../test/apiFalsaPacientes';
+import { PACIENTES, CONVENIOS, HAPVIDA, PARTICULAR } from '../test/dadosPacientes';
 
 vi.mock('../api/pacientes', () => ({
   pacientesApi: {
-    listar: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
+    listar: vi.fn(), listarPaginado: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
     alterarStatus: vi.fn(), historico: vi.fn(),
   },
 }));
@@ -30,7 +31,7 @@ async function abrirLista() {
 beforeEach(() => {
   vi.clearAllMocks();
   logarComoRecepcao();
-  pacientesApi.listar.mockResolvedValue({ data: PACIENTES });
+  pacientesApi.listarPaginado.mockImplementation(apiFalsaPacientes(PACIENTES, CONVENIOS));
   conveniosApi.listar.mockResolvedValue({ data: CONVENIOS });
 });
 
@@ -98,7 +99,7 @@ describe('lista de pacientes — filtros', () => {
     const user = userEvent.setup();
     await abrirLista();
 
-    await user.selectOptions(selectConv(), 'particular');
+    await user.selectOptions(selectConv(), PARTICULAR);
     expect(naTabela()).toHaveLength(1);
     expect(naTabela()[0]).toMatch(/Diego Ramos/);
 

@@ -3,13 +3,15 @@ import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { pacientesApi } from '../api/pacientes';
 import { renderApp, logarComoRecepcao } from '../test/renderApp';
+import { apiFalsaPacientes } from '../test/apiFalsaPacientes';
+import { CONVENIOS } from '../test/dadosPacientes';
 
 // Rotas reais do App (PrivateRoute, Sidebar, Pacientes, FichaPacienteRota);
 // só a camada de API é falsa.
 
 vi.mock('../api/pacientes', () => ({
   pacientesApi: {
-    listar: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
+    listar: vi.fn(), listarPaginado: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
     alterarStatus: vi.fn(), historico: vi.fn(),
   },
 }));
@@ -41,7 +43,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-23T15:00:00Z'));
   vi.clearAllMocks();
   logarComoRecepcao();
-  pacientesApi.listar.mockResolvedValue({ data: LISTA });
+  pacientesApi.listarPaginado.mockImplementation(apiFalsaPacientes(LISTA, CONVENIOS));
   pacientesApi.obter.mockResolvedValue({ data: FICHA });
   pacientesApi.historico.mockResolvedValue({ data: [] });
 });

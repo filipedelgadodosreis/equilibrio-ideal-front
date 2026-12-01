@@ -3,11 +3,12 @@ import { screen, within, waitFor } from '@testing-library/react';
 import { pacientesApi } from '../../api/pacientes';
 import { conveniosApi } from '../../api/convenios';
 import { renderApp, logarComoRecepcao } from '../../test/renderApp';
+import { apiFalsaPacientes } from '../../test/apiFalsaPacientes';
 import { PACIENTES, CONVENIOS, HAPVIDA, PARTICULAR } from '../../test/dadosPacientes';
 
 vi.mock('../../api/pacientes', () => ({
   pacientesApi: {
-    listar: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
+    listar: vi.fn(), listarPaginado: vi.fn(), obter: vi.fn(), criar: vi.fn(), atualizar: vi.fn(),
     alterarStatus: vi.fn(), historico: vi.fn(),
   },
 }));
@@ -35,7 +36,7 @@ const etiquetaConvenioDaFicha = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   logarComoRecepcao();
-  pacientesApi.listar.mockResolvedValue({ data: PACIENTES });
+  pacientesApi.listarPaginado.mockImplementation(apiFalsaPacientes(PACIENTES, CONVENIOS));
   pacientesApi.historico.mockResolvedValue({ data: [] });
   conveniosApi.listar.mockResolvedValue({ data: CONVENIOS });
 });
