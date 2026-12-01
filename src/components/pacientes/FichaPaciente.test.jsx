@@ -102,7 +102,7 @@ describe('FichaPaciente — cadastro', () => {
     await preencherAdulto(user);
 
     expect(campo('Nome do responsável')).toBeInTheDocument(); // nome exato, sem " *"
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Responsável obrigatório' })).not.toBeInTheDocument();
   });
 
   it('menor sem responsável: não envia, abre a aba do responsável e explica o porquê', async () => {
@@ -116,7 +116,7 @@ describe('FichaPaciente — cadastro', () => {
 
     expect(pacientesApi.criar).not.toHaveBeenCalled();
     expect(aba('Responsável e emergência')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('note')).toHaveTextContent('Paciente menor de idade (11 anos)');
+    expect(screen.getByRole('note', { name: 'Responsável obrigatório' })).toHaveTextContent('Paciente menor de idade (11 anos)');
     expect(campo('Nome do responsável*')).toBeInTheDocument();
     expect(screen.getByText('Nome do responsável obrigatório para paciente menor de idade.')).toBeInTheDocument();
     expect(screen.getByText('CPF do responsável obrigatório para paciente menor de idade.')).toBeInTheDocument();
@@ -128,10 +128,10 @@ describe('FichaPaciente — cadastro', () => {
     const user = userEvent.setup();
     renderFicha({ isNovo: true });
     await preencherAdulto(user, { dataNascimento: '2008-11-24' });
-    expect(screen.getByRole('note')).toHaveTextContent('(17 anos)');
+    expect(screen.getByRole('note', { name: 'Responsável obrigatório' })).toHaveTextContent('(17 anos)');
 
     fireEvent.change(screen.getByLabelText('Data de nascimento'), { target: { value: '2008-11-23' } });
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Responsável obrigatório' })).not.toBeInTheDocument();
   });
 
   it('cadastra menor com responsável', async () => {

@@ -4,6 +4,7 @@ import {
   digitos, mascaraCPF, mascaraTelefone, validarCPF, semVazios, fimDoMes,
   hojeNaClinica, calcularIdade, ehMenor, formatarDataCalendario,
   validarPaciente, primeiraAbaComErro, abaDoCampo, formDoPaciente, montarPayload,
+  cpfOpcional,
 } from './paciente';
 
 const HOJE            = '2026-11-23';
@@ -220,6 +221,37 @@ describe('validarPaciente — CPF do paciente na edição', () => {
     expect(validarPaciente(adulto({ cpf: '123.456.789-01' }), HOJE, { cpfOriginal: '12345678900' }).cpf)
       .toBe('CPF inválido.');
     expect(validarPaciente(adulto({ cpf: CPF_PACIENTE }), HOJE, { cpfOriginal: '12345678900' })).toEqual({});
+  });
+});
+
+describe('CPF do paciente opcional para menor com responsável', () => {
+  const menorSemCpf = extra => adulto({ cpf: '', dataNascimento: '2015-03-10', ...extra });
+
+  it('menor sem CPF com responsável de CPF válido: válido', () => {
+    expect(cpfOpcional(menorSemCpf(responsavel), HOJE)).toBe(true);
+    expect(validarPaciente(menorSemCpf(responsavel), HOJE)).toEqual({});
+  });
+
+  it('menor sem CPF e sem responsável: CPF obrigatório explicando a exceção', () => {
+    const e = validarPaciente(menorSemCpf(), HOJE);
+    expect(e.cpf).toBe('CPF obrigatório — ou informe o responsável legal com CPF válido.');
+    expect(e.responsavelCpf).toBeDefined();
+  });
+
+  it('menor sem CPF com CPF do responsável inválido: CPF obrigatório', () => {
+    expect(cpfOpcional(menorSemCpf({ ...responsavel, responsavelCpf: '111.444.777-36' }), HOJE)).toBe(false);
+  });
+
+  it('adulto sem CPF: obrigatório mesmo com responsável', () => {
+    expect(validarPaciente(adulto({ cpf: '', ...responsavel }), HOJE).cpf).toBe('CPF obrigatório.');
+  });
+
+  it('no dia dos 18 o CPF volta a ser obrigatório', () => {
+    expect(validarPaciente(menorSemCpf({ ...responsavel, dataNascimento: '2008-11-23' }), HOJE).cpf).toBe('CPF obrigatório.');
+  });
+
+  it('payload manda cpf null', () => {
+    expect(montarPayload(menorSemCpf(responsavel)).cpf).toBeNull();
   });
 });
 
