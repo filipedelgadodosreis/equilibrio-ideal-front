@@ -1,6 +1,7 @@
 import Sidebar from '../Sidebar';
 import { dataDeIso } from '../../utils/horarios';
 import { SITUACOES } from '../../utils/filtrosPacientes';
+import { EtiquetaConvenio, EtiquetaStatus } from './Etiquetas';
 
 const ESTILO_SELECT = {
   border: '1.5px solid var(--border)', borderRadius: 7, padding: '3px 8px',
@@ -191,24 +192,10 @@ export function ListaPacientes({
                       {p.whatsapp || '—'}
                     </td>
                     <td style={{ padding: '11px 16px' }}>
-                      <span style={{
-                        fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6,
-                        background: p.convenioEhParticular ? '#F2EFFA' : 'var(--sky-pale)',
-                        color: p.convenioEhParticular ? '#6B52A8' : '#1E6FA3',
-                        border: `1px solid ${p.convenioEhParticular ? '#C4B5F4' : 'var(--sky-light)'}`,
-                      }}>
-                        {p.convenioNome || 'Particular'}
-                      </span>
+                      <EtiquetaConvenio nome={p.convenioNome} ehParticular={p.convenioEhParticular === true} />
                     </td>
                     <td style={{ padding: '11px 16px' }}>
-                      <span style={{
-                        fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6,
-                        background: p.ativo ? 'var(--green-pale)' : '#F5F5F5',
-                        color: p.ativo ? '#1A6A42' : '#999',
-                        border: `1px solid ${p.ativo ? 'var(--green-bdr)' : '#DDD'}`,
-                      }}>
-                        {p.ativo ? '● Ativo' : '⊘ Inativo'}
-                      </span>
+                      <EtiquetaStatus ativo={!!p.ativo} />
                     </td>
                     <td style={{ padding: '11px 16px', fontSize: 12, color: 'var(--navy)' }}>
                       {dataDeIso(p.ultimaConsulta) || '—'}

@@ -14,6 +14,7 @@ import {
   validarPaciente, primeiraAbaComErro, montarPayload, formDoPaciente,
   hojeNaClinica, calcularIdade, ehMenor, formatarDataCalendario,
 } from '../../utils/paciente';
+import { EtiquetaConvenio, EtiquetaStatus } from './Etiquetas';
 import './FichaPaciente.css';
 
 const STATUS_HIST = {
@@ -297,7 +298,7 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
             <button className="btn-back" onClick={onVoltar}>← Voltar</button>
             <span className="rv-name">{isNovo ? 'Novo Paciente' : p.nome}</span>
             {!isNovo && !p.ativo && (
-              <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: '#F5F5F5', color: '#999', border: '1px solid #DDD' }}>Inativo</span>
+              <EtiquetaStatus ativo={false} />
             )}
             <div style={{ flex: 1 }} />
             <button className="btn-agendar" onClick={agendar}>📅 Agendar consulta</button>
@@ -319,9 +320,11 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
                 <span>🇧🇷</span>
                 {!isNovo && p.cpf && <span>📋 {mascaraCPF(p.cpf)}</span>}
                 {!isNovo && p.whatsapp && <span>📱 {mascaraTelefone(p.whatsapp)}</span>}
-                <span style={{ padding: '1px 7px', borderRadius: 5, fontSize: 10, fontWeight: 700, background: 'var(--sky-pale)', color: '#1E6FA3', border: '1px solid var(--sky-light)' }}>
-                  {p.convenioNome || 'Particular'}
-                </span>
+                {/* Novo paciente nasce Particular até escolher um convênio. */}
+                <EtiquetaConvenio
+                  nome={isNovo ? convenios.find(c => String(c.id) === String(form.convenioId))?.nome : p.convenioNome}
+                  ehParticular={ehParticular(isNovo ? form.convenioId : p.convenioId)}
+                />
               </div>
             </div>
             <div className="ps-stats">
