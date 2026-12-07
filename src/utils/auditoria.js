@@ -10,6 +10,7 @@ export const ACOES = {
   FalhaLogin:            'Falha de login',
   VisualizacaoDocumento: 'Visualização de documento',
   MigracaoDados:         'Migração de dados',
+  RetencaoAuditoria:     'Retenção da auditoria',
 };
 
 export const ENTIDADES = {
@@ -24,6 +25,7 @@ export const ENTIDADES = {
   Sala:               'Sala',
   Configuracao:       'Configuração',
   Migration:          'Migração',
+  EventoAuditoria:    'Auditoria',
 };
 
 export const ORIGENS = { Usuario: 'Usuário', Bot: 'Bot', RotinaInterna: 'Rotina interna' };
@@ -101,6 +103,8 @@ export function resumoDetalhes(acao, detalhes) {
       return `CPF informado: ${detalhes.cpfInformado ?? '—'} · motivo: ${MOTIVOS_FALHA[detalhes.motivo] ?? detalhes.motivo ?? '—'}`;
     case 'VisualizacaoDocumento':
       return `Documento: ${detalhes.NomeOriginal ?? '—'}${detalhes.Tipo ? ` (${detalhes.Tipo})` : ''}`;
+    case 'RetencaoAuditoria':
+      return `Apagados por retenção: ${detalhes.logins ?? 0} login(s), ${detalhes.eventosPaciente ?? 0} de paciente, ${detalhes.demais ?? 0} outros`;
     case 'MigracaoDados':
       return `${detalhes.migration ?? 'Migração'}: ${detalhes.linhasAfetadas ?? 0} linha(s) afetada(s)`;
     default:

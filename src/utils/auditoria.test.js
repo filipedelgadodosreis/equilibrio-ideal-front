@@ -56,5 +56,8 @@ describe('resumoDetalhes', () => {
       .toBe('CPF informado: 123.***.***-09 · motivo: senha incorreta');
     expect(resumoDetalhes('VisualizacaoDocumento', { NomeOriginal: 'rg.png', Tipo: 'RG/CPF' })).toBe('Documento: rg.png (RG/CPF)');
     expect(resumoDetalhes('MigracaoDados', { migration: '2027_X', linhasAfetadas: 12 })).toBe('2027_X: 12 linha(s) afetada(s)');
+    expect(rotuloAcao('RetencaoAuditoria')).toBe('Retenção da auditoria');
+    expect(resumoDetalhes('RetencaoAuditoria', { logins: 40, eventosPaciente: 3, demais: 1 }))
+      .toBe('Apagados por retenção: 40 login(s), 3 de paciente, 1 outros');
   });
 });
