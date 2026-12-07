@@ -1,0 +1,63 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import { agendamentosApi } from '../api/agendamentos';
+import { profissionaisApi } from '../api/profissionais';
+import { salasApi } from '../api/salas';
+import { renderApp, logarComo } from '../test/renderApp';
+
+// Fatia 0: a grade só mostrava consultas se a lista trouxesse profissionalId
+// (agora traz) e o dia era ignorado pela API (agora vai dataInicio/dataFim).
+
+vi.mock('../api/agendamentos', () => ({
+  agendamentosApi: { listar: vi.fn(), obter: vi.fn(), disponibilidade: vi.fn(), criar: vi.fn(), alterarStatus: vi.fn() },
+}));
+vi.mock('../api/profissionais', () => ({ profissionaisApi: { listar: vi.fn(), obter: vi.fn() } }));
+vi.mock('../api/salas', () => ({ salasApi: { listar: vi.fn() } }));
+vi.mock('../api/pacientes', () => ({
+  pacientesApi: { listar: vi.fn(), listarPaginado: vi.fn(), obter: vi.fn() },
+}));
+
+const PROFS = [
+  { id: 'p-psi',   nome: 'Dra. Ana Psi',   especialidade: 'Psicologia' },
+  { id: 'p-nutri', nome: 'Dr. Bruno Nutri', especialidade: 'Nutricao' },
+];
+
+const AGENDA = [
+  { id: 'a1', pacienteNome: 'Lia Souza', profissionalNome: 'Dra. Ana Psi', especialidade: 'Psicologia',
+    salaNome: 'Sala 1', convenioNome: null, dataHora: '2031-03-10T09:00:00Z', duracaoMinutos: 50,
+    status: 'Agendado', valor: 150, profissionalId: 'p-psi', salaId: 's1', pacienteId: 'pac1' },
+];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2031-03-10T13:00:00Z')); // 10/03/2031 10:00 em SP
+  vi.clearAllMocks();
+  logarComo('Recepcao');
+  agendamentosApi.listar.mockResolvedValue({ data: AGENDA });
+  profissionaisApi.listar.mockResolvedValue({ data: PROFS });
+  salasApi.listar.mockResolvedValue({ data: [{ id: 's1', nome: 'Sala 1' }] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+describe('agenda — correções da fatia 0', () => {
+  it('pede o dia por dataInicio/dataFim (o "data" antigo era ignorado pela API)', async () => {
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    expect(agendamentosApi.listar).toHaveBeenCalledWith(
+      expect.objectContaining({ dataInicio: '2031-03-10', dataFim: '2031-03-10' }));
+    expect(agendamentosApi.listar.mock.lastCall[0]).not.toHaveProperty('data');
+  });
+
+  it('mostra a consulta na coluna do profissional, pelo profissionalId', async () => {
+    renderApp('/agenda');
+    const card = await screen.findByText('Lia Souza');
+    expect(within(card.closest('[style]').parentElement).getByText(/Agendado/)).toBeInTheDocument();
+    // Só uma vez: na coluna do profissional certo, não em todas.
+    expect(screen.getAllByText('Lia Souza')).toHaveLength(1);
+  });
+});

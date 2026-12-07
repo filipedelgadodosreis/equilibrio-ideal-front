@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ModalAgendamento } from './ModalAgendamento';
 import { pacientesApi } from '../../api/pacientes';
+import { useDisponibilidade } from '../../hooks/useAgenda';
 
 // Regressão da troca de useEffect+setState por estado derivado/ajuste no
 // render (lint react-hooks/set-state-in-effect): contexto inicial e busca.
@@ -13,7 +14,7 @@ vi.mock('../../api/pacientes', () => ({
 vi.mock('../../hooks/useAgenda', () => ({
   useProfissionais:    () => ({ data: [] }),
   useSalas:            () => ({ data: [] }),
-  useDisponibilidade:  () => ({ data: undefined }),
+  useDisponibilidade:  vi.fn(() => ({ data: undefined })),
   useCriarAgendamento: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
@@ -41,6 +42,9 @@ describe('ModalAgendamento — paciente vindo da ficha', () => {
     ficha.resolver({ data: { id: 'p1', nome: 'Lia Souza Lima', cpf: '52998224725' } });
     await waitFor(() => expect(busca()).not.toBeInTheDocument()); // saiu do passo 1
     expect(screen.getByRole('button', { name: '← Voltar' })).toBeInTheDocument();
+
+    // Disponibilidade consultada com o paciente (a API exige pacienteId).
+    expect(useDisponibilidade.mock.lastCall[2]).toBe('p1');
   });
 
   it('se a ficha falhar, fica no passo 1 com o nome para reselecionar', async () => {
