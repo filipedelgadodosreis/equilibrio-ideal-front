@@ -16,6 +16,8 @@ import { EtiquetaConvenio, EtiquetaStatus } from './Etiquetas';
 import { ProximaConsulta } from './ProximaConsulta';
 import { AbaConsultas } from './AbaConsultas';
 import { AbaDocumentos } from './AbaDocumentos';
+import { AbaHistoricoAlteracoes } from './AbaHistoricoAlteracoes';
+import { useAuth } from '../../context/auth';
 import './FichaPaciente.css';
 
 const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
@@ -90,6 +92,7 @@ function SelectParentesco({ label, field, form, view, editMode, onChange, erro }
 
 export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = false, mensagemInicial = null, onVoltar, onSalvo, selectedDate, onDateChange }) {
   const navigate = useNavigate();
+  const { usuario: usuarioLogado } = useAuth();
 
   const { data: paciente, isLoading } = usePaciente(pacienteId);
   const { data: historico = [] }      = useHistoricoPaciente(pacienteId);
@@ -176,8 +179,12 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
     return () => { cancelado = true; };
   }, [form.cep, editMode]);
 
-  // Consultas e Documentos dependem do paciente já existir.
-  const abas = isNovo ? ABAS.filter(a => a.key !== 'historico' && a.key !== 'documentos') : ABAS;
+  // Consultas, Documentos e Histórico dependem do paciente já existir;
+  // Histórico de alterações (auditoria) é só para Admin.
+  const ehAdmin = usuarioLogado?.perfil === 'Admin';
+  const abas = ABAS.filter(a =>
+    !(isNovo && ['historico', 'documentos', 'auditoria'].includes(a.key)) &&
+    !(a.key === 'auditoria' && !ehAdmin));
 
   function handleChange(field, value) {
     if (field === 'cep') {
@@ -620,6 +627,13 @@ export function FichaPaciente({ pacienteId, isNovo = false, iniciarEditando = fa
           {!isNovo && (
             <div className={`tab-panel${abaAtiva === 'historico' ? ' active' : ''}`}>
               <AbaConsultas historico={historico} />
+            </div>
+          )}
+
+          {/* HISTÓRICO DE ALTERAÇÕES (auditoria, só Admin) — monta só com a aba aberta */}
+          {!isNovo && ehAdmin && abaAtiva === 'auditoria' && (
+            <div className="tab-panel active">
+              <AbaHistoricoAlteracoes pacienteId={pacienteId} />
             </div>
           )}
 

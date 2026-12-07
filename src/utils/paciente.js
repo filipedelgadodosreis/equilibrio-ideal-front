@@ -40,6 +40,7 @@ export const ABAS = [
   { key: 'obs',         label: 'Observações' },
   { key: 'documentos',  label: 'Documentos' },
   { key: 'historico',   label: 'Consultas' },
+  { key: 'auditoria',   label: 'Histórico de alterações' },   // só Admin
 ];
 
 const ABA_DO_CAMPO = {
