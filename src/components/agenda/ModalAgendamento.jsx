@@ -43,7 +43,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
 
   const { data: profs = [] }  = useProfissionais(esp);
   const { data: salas = [] }  = useSalas();
-  const { data: slots }       = useDisponibilidade(profId, new Date(data + 'T12:00:00'));
+  const { data: slots }       = useDisponibilidade(profId, new Date(data + 'T12:00:00'), paciente?.id);
   const criar                 = useCriarAgendamento();
 
   const temBusca  = buscaQuery.trim() !== '';

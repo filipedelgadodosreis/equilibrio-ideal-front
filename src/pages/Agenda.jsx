@@ -219,9 +219,9 @@ export default function Agenda() {
 
   const isProfissional = usuario?.perfil === 'Profissional';
 
-  const queryFiltros = isProfissional
-    ? { profissionalId: usuario.profissionalId }
-    : { especialidade: filtroEsp };
+  // Profissional: a API já restringe à própria agenda (o token não traz o
+  // profissionalId, que antes ia como undefined e não filtrava nada).
+  const queryFiltros = isProfissional ? {} : { especialidade: filtroEsp };
 
   const { data: agendamentos = [], isLoading } = useAgendamentos(data, queryFiltros);
   const { data: todosProfs   = [] }            = useProfissionais(filtroEsp);

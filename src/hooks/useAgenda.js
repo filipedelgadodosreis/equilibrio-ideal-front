@@ -23,10 +23,14 @@ export function useSalas() {
 }
 
 export function useAgendamentos(data, filtros = {}) {
+  const dia = format(data, 'yyyy-MM-dd');
   return useQuery({
-    queryKey:        ['agendamentos', format(data, 'yyyy-MM-dd'), filtros],
+    queryKey:        ['agendamentos', dia, filtros],
+    // dataInicio/dataFim: o "data" antigo era ignorado pela API, que devolvia
+    // todos os agendamentos.
     queryFn:         () => agendamentosApi.listar({
-      data: format(data, 'yyyy-MM-dd'),
+      dataInicio: dia,
+      dataFim:    dia,
       ...filtros,
     }),
     select:          (res) => res.data,
@@ -34,15 +38,16 @@ export function useAgendamentos(data, filtros = {}) {
   });
 }
 
-export function useDisponibilidade(profissionalId, data) {
+export function useDisponibilidade(profissionalId, data, pacienteId) {
   return useQuery({
-    queryKey: ['disponibilidade', profissionalId, format(data, 'yyyy-MM-dd')],
+    queryKey: ['disponibilidade', profissionalId, format(data, 'yyyy-MM-dd'), pacienteId],
     queryFn:  () => agendamentosApi.disponibilidade(
       profissionalId,
       format(data, 'yyyy-MM-dd'),
+      pacienteId,
     ),
     select:  (res) => res.data,
-    enabled: !!profissionalId,
+    enabled: !!profissionalId && !!pacienteId,
   });
 }
 
@@ -57,8 +62,8 @@ export function useCriarAgendamento() {
 export function useAlterarStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, novoStatus, motivo }) =>
-      agendamentosApi.alterarStatus(id, novoStatus, motivo),
+    mutationFn: ({ id, status, motivo }) =>
+      agendamentosApi.alterarStatus(id, status, motivo),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agendamentos'] }),
   });
 }
