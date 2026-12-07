@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { FichaPaciente } from './FichaPaciente';
+import { AuthProvider } from '../../context/AuthContext';
 import { pacientesApi } from '../../api/pacientes';
 import { conveniosApi } from '../../api/convenios';
 import { CONVENIOS, HAPVIDA } from '../../test/dadosPacientes';
@@ -40,7 +41,9 @@ function renderFicha(props) {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <FichaPaciente onVoltar={vi.fn()} onSalvo={vi.fn()} {...props} />
+        <AuthProvider>
+          <FichaPaciente onVoltar={vi.fn()} onSalvo={vi.fn()} {...props} />
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
