@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { useProfissionais, useSalas, useDisponibilidade, useCriarAgendamento, useParametrosConsulta } from '../../hooks/useAgenda';
+import { useProfissionais, useDisponibilidade, useCriarAgendamento, useParametrosConsulta } from '../../hooks/useAgenda';
 import { pacientesApi } from '../../api/pacientes';
 import { horaDeIso } from '../../utils/horarios';
 
@@ -27,7 +27,6 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
 
   const [esp, setEsp]         = useState('Psicologia');
   const [profId, setProfId]   = useState(null);
-  const [salaId, setSalaId]   = useState(null);
   const [data, setData]       = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [horario, setHorario] = useState(null);
 
@@ -35,7 +34,6 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const [erro, setErro]       = useState('');
 
   const { data: profs = [] }  = useProfissionais(esp);
-  const { data: salas = [] }  = useSalas();
   const disponibilidade       = useDisponibilidade(profId, new Date(data + 'T12:00:00'), paciente?.id);
   const slots                 = disponibilidade.data;
   // Duração e valor vêm da API (ValoresConsulta, ou 30 min padrão sem valor
@@ -116,7 +114,6 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
     setBuscaQuery('');
     setBuscaResult(SEM_RESULTADO);
     setProfId(null);
-    setSalaId(null);
     setHorario(null);
     setData(format(new Date(), 'yyyy-MM-dd'));
     setErro('');
@@ -130,7 +127,6 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
       await criar.mutateAsync({
         pacienteId:     paciente.id,
         profissionalId: profId,
-        salaId:         salaId || null,
         convenioId:     paciente.convenioId || null,
         dataHora,
       });
@@ -141,14 +137,17 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
     }
   }
 
+  // A sala vem da escala: é a do horário escolhido (não se escolhe sala).
+  const slotEscolhido = Array.isArray(slots) ? slots.find(sl => horaDeIso(sl.inicio) === horario) : null;
+  const semSala       = !!slotEscolhido && !slotEscolhido.salaId;
+
   function podeProsseguir() {
     if (passo === 1) return !!paciente;
-    if (passo === 2) return !!profId && !!horario;
+    if (passo === 2) return !!profId && !!horario && !semSala;
     return true;
   }
 
   const profSelecionado = profs.find(p => p.id === profId);
-  const salaSelecionada = salas.find(s => s.id === salaId);
 
   // Slots disponíveis: a API devolve objetos { inicio, fim } em ISO (ver
   // horaDeIso para a convenção de fuso). Entradas ilegíveis viram '' em vez de
@@ -421,15 +420,15 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 </div>
               )}
 
-              <div>
-                <label style={labelStyle}>Sala <span style={{ color: 'var(--text-soft)', fontWeight: 400 }}>(opcional)</span></label>
-                <select value={salaId || ''} onChange={e => setSalaId(e.target.value || null)} style={inputStyle}>
-                  <option value="">Sem sala definida</option>
-                  {salas.map(s => (
-                    <option key={s.id} value={s.id}>{s.nome || s.identificacao || `Sala ${s.id}`}</option>
-                  ))}
-                </select>
-              </div>
+              {horario && slotEscolhido && (
+                semSala
+                  ? <div role="alert" style={{ padding: '8px 12px', background: '#FFF5F5', border: '1px solid #FED7D7', borderRadius: 8, color: '#C53030', fontSize: 12 }}>
+                      Escala sem sala cadastrada para este horário — ajuste a escala do profissional.
+                    </div>
+                  : <div style={{ fontSize: 12, color: 'var(--navy)' }}>
+                      <span style={labelStyle}>Sala</span> {slotEscolhido.salaNome} <span style={{ color: 'var(--text-soft)', fontSize: 11 }}>(definida na escala)</span>
+                    </div>
+              )}
             </div>
           )}
 
@@ -451,7 +450,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 {parametros?.valorCadastrado && (
                   <ResumoLinha label="Valor" valor={parametros.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
                 )}
-                {salaSelecionada && <ResumoLinha label="Sala" valor={salaSelecionada.nome || salaSelecionada.identificacao} />}
+                {slotEscolhido?.salaNome && <ResumoLinha label="Sala" valor={slotEscolhido.salaNome} />}
               </div>
 
               {parametros && !parametros.valorCadastrado && (
