@@ -51,6 +51,15 @@ export function useDisponibilidade(profissionalId, data, pacienteId) {
   });
 }
 
+export function useParametrosConsulta(profissionalId, pacienteId) {
+  return useQuery({
+    queryKey: ['parametros-consulta', profissionalId, pacienteId],
+    queryFn:  () => agendamentosApi.parametrosConsulta(profissionalId, pacienteId),
+    select:   (res) => res.data,
+    enabled:  !!profissionalId && !!pacienteId,
+  });
+}
+
 export function useCriarAgendamento() {
   const qc = useQueryClient();
   return useMutation({

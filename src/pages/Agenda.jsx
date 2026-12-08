@@ -11,6 +11,13 @@ import { useAuth } from '../context/auth';
 import { horaDeIso } from '../utils/horarios';
 import Sidebar from '../components/Sidebar';
 
+// Uma definição de colunas para cabeçalho e corpo da grade. Antes cada um
+// tinha a sua (o cabeçalho somava padding à largura, sem border-box) e, a
+// partir da 2ª coluna, as consultas ficavam sob o profissional errado.
+const LARGURA_HORAS  = 54;
+const LARGURA_COLUNA = 152;
+const colunasDaGrade = n => `${LARGURA_HORAS}px repeat(${n}, ${LARGURA_COLUNA}px)`;
+
 const HORARIOS = [];
 for (let h = 8; h < 21; h++) {
   HORARIOS.push(`${String(h).padStart(2, '0')}:00`);
@@ -531,24 +538,25 @@ export default function Agenda() {
 
               {/* Scroll container único — sincroniza horas + colunas */}
               <div style={{ flex: 1, overflow: 'auto' }}>
-                <div style={{ minWidth: `${54 + profissionais.length * 152}px` }}>
+                <div style={{ minWidth: `${LARGURA_HORAS + profissionais.length * LARGURA_COLUNA}px` }}>
 
-                  {/* Cabeçalhos sticky */}
-                  <div style={{
-                    display:      'flex',
+                  {/* Cabeçalhos sticky — mesmas colunas do corpo */}
+                  <div data-testid="agenda-cabecalho" style={{
+                    display:      'grid',
+                    gridTemplateColumns: colunasDaGrade(profissionais.length),
                     position:     'sticky',
                     top:          0,
                     zIndex:       10,
                     background:   '#fff',
                     borderBottom: '1px solid var(--border)',
                   }}>
-                    <div style={{ width: 54, flexShrink: 0, borderRight: '1px solid var(--border)' }} />
+                    <div style={{ boxSizing: 'border-box', borderRight: '1px solid var(--border)' }} />
                     {profissionais.map(prof => {
                       const esp = ESPECIALIDADES.find(e => e.value === prof.especialidade);
                       const st  = ESP_STYLE[esp?.cls] || ESP_STYLE.psico;
                       return (
-                        <div key={prof.id} style={{
-                          width: 152, minWidth: 152,
+                        <div key={prof.id} data-coluna={prof.id} style={{
+                          boxSizing: 'border-box', minWidth: 0,
                           height: 56, padding: '8px 10px',
                           borderRight: '1px solid var(--border)',
                           display: 'flex', alignItems: 'center', gap: 8,
@@ -573,10 +581,10 @@ export default function Agenda() {
                     })}
                   </div>
 
-                  {/* Corpo da grade */}
-                  <div style={{ display: 'flex' }}>
+                  {/* Corpo da grade — mesmas colunas do cabeçalho */}
+                  <div data-testid="agenda-corpo" style={{ display: 'grid', gridTemplateColumns: colunasDaGrade(profissionais.length) }}>
                     {/* Calha de horas (dentro do scroll — sincroniza verticalmente) */}
-                    <div style={{ width: 54, flexShrink: 0, background: '#fff', borderRight: '1px solid var(--border)' }}>
+                    <div style={{ boxSizing: 'border-box', background: '#fff', borderRight: '1px solid var(--border)' }}>
                       {HORARIOS.map(hora => (
                         <div key={hora} style={{
                           height: 56, display: 'flex', alignItems: 'flex-start',
@@ -590,8 +598,8 @@ export default function Agenda() {
 
                     {/* Colunas dos profissionais */}
                     {profissionais.map(prof => (
-                      <div key={prof.id} style={{
-                        width: 152, minWidth: 152,
+                      <div key={prof.id} data-coluna={prof.id} style={{
+                        boxSizing: 'border-box', minWidth: 0,
                         borderRight: '1px solid var(--border)',
                         position: 'relative',
                       }}>

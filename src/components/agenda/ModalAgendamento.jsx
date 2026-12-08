@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { useProfissionais, useSalas, useDisponibilidade, useCriarAgendamento } from '../../hooks/useAgenda';
+import { useProfissionais, useSalas, useDisponibilidade, useCriarAgendamento, useParametrosConsulta } from '../../hooks/useAgenda';
 import { pacientesApi } from '../../api/pacientes';
 import { horaDeIso } from '../../utils/horarios';
 
@@ -12,12 +12,6 @@ for (let h = 8; h < 21; h++) {
 }
 
 const ESPECIALIDADES = ['Psicologia', 'Nutricao', 'Fonoaudiologia'];
-const DURACOES = [
-  { label: '30 min', value: 30 },
-  { label: '50 min', value: 50 },
-  { label: '1 hora', value: 60 },
-];
-
 const PASSOS = ['Paciente', 'Consulta', 'Confirmar'];
 
 const SEM_RESULTADO = { query: null, itens: [] };
@@ -36,14 +30,19 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const [salaId, setSalaId]   = useState(null);
   const [data, setData]       = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [horario, setHorario] = useState(null);
-  const [duracao, setDuracao] = useState(50);
 
   const [toast, setToast]     = useState(null);
   const [erro, setErro]       = useState('');
 
   const { data: profs = [] }  = useProfissionais(esp);
   const { data: salas = [] }  = useSalas();
-  const { data: slots }       = useDisponibilidade(profId, new Date(data + 'T12:00:00'), paciente?.id);
+  const disponibilidade       = useDisponibilidade(profId, new Date(data + 'T12:00:00'), paciente?.id);
+  const slots                 = disponibilidade.data;
+  // Duração e valor vêm da API (ValoresConsulta, ou 30 min padrão sem valor
+  // cadastrado). A API sempre calculou a duração sozinha: o seletor que havia
+  // aqui nunca teve efeito.
+  const { data: parametros }  = useParametrosConsulta(profId, paciente?.id);
+  const duracaoTexto          = parametros ? `${parametros.duracaoMinutos} min` : '—';
   const criar                 = useCriarAgendamento();
 
   const temBusca  = buscaQuery.trim() !== '';
@@ -134,12 +133,11 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
         salaId:         salaId || null,
         convenioId:     paciente.convenioId || null,
         dataHora,
-        duracaoMinutos: duracao,
       });
       setToast('Agendamento criado com sucesso!');
       setTimeout(() => { setToast(null); fechar(); }, 1800);
-    } catch {
-      setErro('Erro ao criar agendamento. Tente novamente.');
+    } catch (err) {
+      setErro(err?.response?.data?.mensagem || 'Erro ao criar agendamento. Tente novamente.');
     }
   }
 
@@ -156,11 +154,15 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   // horaDeIso para a convenção de fuso). Entradas ilegíveis viram '' em vez de
   // serem descartadas, para não encolher o array e cair no fallback de
   // length === 0, que liberaria todos os horários.
+  // Lista vazia = nenhum horário (antes liberava todos, quando a chamada
+  // falhava e o array vinha vazio por engano).
   const horariosDisponiveis = slots
     ? Array.isArray(slots)
       ? slots.map(s => typeof s === 'string' ? s : horaDeIso(s.inicio))
       : []
     : null;
+  const mensagemDisponibilidade = disponibilidade.error?.response?.data?.mensagem
+    || 'Não foi possível carregar os horários.';
 
   if (!aberto) return null;
 
@@ -359,19 +361,30 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 </div>
                 <div style={{ flex: 1 }}>
                   <label style={labelStyle}>Duração</label>
-                  <select value={duracao} onChange={e => setDuracao(Number(e.target.value))} style={inputStyle}>
-                    {DURACOES.map(d => (
-                      <option key={d.value} value={d.value}>{d.label}</option>
-                    ))}
-                  </select>
+                  <div aria-label="Duração" style={{ ...inputStyle, background: 'var(--sky-mist)', display: 'flex', alignItems: 'center' }}>
+                    {duracaoTexto}
+                    {parametros?.duracaoPadrao && <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--text-soft)' }}>(padrão)</span>}
+                  </div>
                 </div>
               </div>
 
               {profId && (
                 <div>
                   <label style={labelStyle}>
-                    Horário {horariosDisponiveis === null ? '(carregando...)' : ''}
+                    Horário {horariosDisponiveis === null && !disponibilidade.isError ? '(carregando...)' : ''}
                   </label>
+                  {disponibilidade.isError && (
+                    <div role="alert" style={{ marginBottom: 8, padding: '8px 12px', background: '#FFF5F5', border: '1px solid #FED7D7', borderRadius: 8, color: '#C53030', fontSize: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ flex: 1 }}>{mensagemDisponibilidade}</span>
+                      <button type="button" onClick={() => disponibilidade.refetch()}
+                              style={{ border: '1px solid #C53030', background: '#fff', color: '#C53030', borderRadius: 6, padding: '3px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+                        Tentar de novo
+                      </button>
+                    </div>
+                  )}
+                  {horariosDisponiveis?.length === 0 && (
+                    <div style={{ marginBottom: 8, fontSize: 12, color: 'var(--text-soft)' }}>Nenhum horário disponível neste dia.</div>
+                  )}
                   <div style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(5, 1fr)',
@@ -381,9 +394,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                     padding: 2,
                   }}>
                     {HORARIOS.map(h => {
-                      const disponivel = horariosDisponiveis === null
-                        ? false
-                        : (horariosDisponiveis.length === 0 || horariosDisponiveis.includes(h));
+                      const disponivel = !!horariosDisponiveis?.includes(h);
                       const selecionado = horario === h;
                       return (
                         <button
@@ -436,9 +447,18 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 <ResumoLinha label="Profissional"  valor={profSelecionado?.nome} />
                 <ResumoLinha label="Data"          valor={format(new Date(data + 'T12:00:00'), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })} />
                 <ResumoLinha label="Horário"       valor={horario} />
-                <ResumoLinha label="Duração"       valor={DURACOES.find(d => d.value === duracao)?.label} />
+                <ResumoLinha label="Duração"       valor={duracaoTexto} />
+                {parametros?.valorCadastrado && (
+                  <ResumoLinha label="Valor" valor={parametros.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
+                )}
                 {salaSelecionada && <ResumoLinha label="Sala" valor={salaSelecionada.nome || salaSelecionada.identificacao} />}
               </div>
+
+              {parametros && !parametros.valorCadastrado && (
+                <div role="note" style={{ marginTop: 12, padding: '10px 14px', background: '#FFFAF0', border: '1px solid #FBD38D', borderRadius: 8, color: '#975A16', fontSize: 13 }}>
+                  Valor não cadastrado para este convênio e especialidade.
+                </div>
+              )}
 
               {erro && (
                 <div style={{ marginTop: 12, padding: '10px 14px', background: '#FFF5F5', border: '1px solid #FED7D7', borderRadius: 8, color: '#C53030', fontSize: 13 }}>

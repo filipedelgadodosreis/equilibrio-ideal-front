@@ -14,6 +14,10 @@ export const agendamentosApi = {
       params: { profissionalId, data, pacienteId },
     }),
 
+  // Duração que a consulta vai ter e se há valor cadastrado (convênio × especialidade).
+  parametrosConsulta: (profissionalId, pacienteId) =>
+    client.get('/agendamentos/parametros-consulta', { params: { profissionalId, pacienteId } }),
+
   criar: (data) =>
     client.post('/agendamentos', data),
 
