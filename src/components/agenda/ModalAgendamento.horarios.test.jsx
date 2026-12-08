@@ -146,3 +146,12 @@ describe('modal — sala vem da escala', () => {
   });
 });
 
+describe('modal — paciente vindo da ficha', () => {
+  it('não dispara a busca de pacientes (o paciente já está escolhido)', async () => {
+    useDisponibilidade.mockReturnValue({ data: [], isError: false });
+    await abrirNoPasso2();
+    await new Promise(r => setTimeout(r, 400)); // passa o debounce de 300 ms
+    expect(pacientesApi.listar).not.toHaveBeenCalled();
+  });
+});
+

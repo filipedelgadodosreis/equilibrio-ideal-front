@@ -43,7 +43,8 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const duracaoTexto          = parametros ? `${parametros.duracaoMinutos} min` : '—';
   const criar                 = useCriarAgendamento();
 
-  const temBusca  = buscaQuery.trim() !== '';
+  // Com paciente já escolhido (inclusive vindo da ficha) não há o que buscar.
+  const temBusca  = buscaQuery.trim() !== '' && !paciente;
   const resultados = temBusca ? buscaResult.itens : [];
   const buscando   = temBusca && buscaResult.query !== buscaQuery;
 
@@ -98,14 +99,14 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
 
   useEffect(() => {
     const q = buscaQuery;
-    if (!q.trim()) return;
+    if (!q.trim() || paciente) return;
     // Descarta resposta de busca antiga que chegue depois da nova.
     let cancelado = false;
     pacientesApi.listar({ busca: q })
       .then(res => { if (!cancelado) setBuscaResult({ query: q, itens: res.data ?? [] }); })
       .catch(() => { if (!cancelado) setBuscaResult({ query: q, itens: [] }); });
     return () => { cancelado = true; };
-  }, [buscaQuery]);
+  }, [buscaQuery, paciente]);
 
   function fechar() {
     setPasso(1);
