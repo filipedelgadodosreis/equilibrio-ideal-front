@@ -107,7 +107,8 @@ describe('agenda — correções da fatia 0', () => {
     // Mesma grade (largura de cada coluna) nas duas partes…
     expect(cabecalho.style.display).toBe('grid');
     expect(corpo.style.display).toBe('grid');
-    expect(cabecalho.style.gridTemplateColumns).toBe('54px repeat(2, 152px)');
+    // Item 2: colunas esticam para ocupar a largura (1fr), com mínimo de 152px.
+    expect(cabecalho.style.gridTemplateColumns).toBe('54px repeat(2, minmax(152px, 1fr))');
     expect(corpo.style.gridTemplateColumns).toBe(cabecalho.style.gridTemplateColumns);
     // …com o mesmo número de colunas, na mesma ordem de profissionais.
     expect(corpo.children).toHaveLength(cabecalho.children.length);
@@ -174,13 +175,13 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
     await screen.findByText('Lia Souza');
 
     expect(colunasDoCabecalho()).toEqual(['p-psi']);
-    const grupo = screen.getByRole('button', { name: /Sem escala neste dia \(1\)/ });
+    const grupo = screen.getByRole('button', { name: '▸ 1 profissional sem escala neste dia' });
     expect(grupo).toHaveAttribute('aria-expanded', 'false');
-    expect(grupo.parentElement).toHaveTextContent('Dr. Bruno Nutri');
+    expect(screen.queryByText(/Dr\. Bruno Nutri/)).not.toBeInTheDocument();   // recolhido: sem nomes
 
     await user.click(screen.getByRole('switch', { name: /Disponíveis/ }));
     expect(colunasDoCabecalho()).toEqual(['p-psi']);
-    expect(screen.queryByRole('button', { name: /Sem escala neste dia/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sem escala neste dia/ })).not.toBeInTheDocument();
   });
 
   it('"Disponíveis" também tira quem tem escala mas nenhum horário livre', async () => {
@@ -202,7 +203,7 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
     renderApp('/agenda');
     await screen.findByText('Lia Souza');
 
-    await user.click(screen.getByRole('button', { name: /Sem escala neste dia/ }));
+    await user.click(screen.getByRole('button', { name: /profissional sem escala neste dia/ }));
     expect(colunasDoCabecalho()).toEqual(['p-psi', 'p-nutri']);
     expect(celula('p-nutri', '10:00')).toHaveAttribute('data-situacao', 'fora');
     expect(screen.queryByRole('button', { name: /Agendar com Dr\. Bruno Nutri/ })).not.toBeInTheDocument();
@@ -213,7 +214,7 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
     await screen.findByText('Lia Souza');
 
     expect(celula('p-psi', '13:00')).toHaveAttribute('data-situacao', 'fora');
-    expect(celula('p-psi', '13:00')).toHaveAttribute('title', 'Fora da escala');
+    expect(celula('p-psi', '13:00')).toHaveAttribute('title', '13:00 — fora da escala');
     expect(within(celula('p-psi', '13:00')).queryByRole('button')).not.toBeInTheDocument();
     expect(celula('p-psi', '12:00')).toHaveAttribute('data-situacao', 'fora'); // faixa termina às 12:00
     expect(celula('p-psi', '09:00')).toHaveAttribute('data-situacao', 'consulta');
@@ -227,7 +228,7 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
 
     for (const hora of ['08:00', '09:30']) {
       expect(celula('p-psi', hora)).toHaveAttribute('data-situacao', 'passado');
-      expect(celula('p-psi', hora)).toHaveAttribute('title', 'Horário já passou');
+      expect(celula('p-psi', hora)).toHaveAttribute('title', `${hora} — horário já passou`);
       expect(within(celula('p-psi', hora)).queryByRole('button')).not.toBeInTheDocument();
     }
     expect(celula('p-psi', '09:00')).toHaveAttribute('data-situacao', 'consulta'); // a consulta continua visível
@@ -259,6 +260,118 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
     renderApp('/agenda');
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar a escala do dia');
     expect(colunasDoCabecalho()).toEqual(['p-psi', 'p-nutri']);
+  });
+});
+
+describe('agenda — ajustes dos prints (itens 1–4)', () => {
+  const colunasDoCabecalho = () =>
+    [...screen.getByTestId('agenda-cabecalho').querySelectorAll('[data-coluna]')].map(c => c.getAttribute('data-coluna'));
+  const celula = (prof, hora) =>
+    screen.getByTestId('agenda-corpo').querySelector(`[data-coluna="${prof}"] [data-hora="${hora}"]`);
+  const TARDE = [{ horaInicio: '13:00', horaFim: '17:00', salaId: 's1', salaNome: 'Sala 1' }];
+  const TRES_SEM_ESCALA = [
+    { id: 'p-psi',   nome: 'Dra. Ana Psi',     especialidade: 'Psicologia' },
+    { id: 'p-nutri', nome: 'Dr. Bruno Nutri',  especialidade: 'Nutricao' },
+    { id: 'p-fono',  nome: 'Dra. Carla Fono',  especialidade: 'Fonoaudiologia' },
+  ];
+
+  it('1. recolhido numa linha só, sem nomes; expandido em chips, com destaque e contagem para quem tem consulta', async () => {
+    profissionaisApi.listar.mockResolvedValue({ data: TRES_SEM_ESCALA });
+    // Só a Ana tem escala; a consulta do dia é do Bruno (fora da escala).
+    agendamentosApi.listar.mockResolvedValue({ data: [{ ...AGENDA[0], profissionalId: 'p-nutri', profissionalNome: 'Dr. Bruno Nutri' }] });
+    escalasApi.doDia.mockResolvedValue({ data: [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', TARDE)] });
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+
+    const grupo = await screen.findByRole('button', { name: '▸ 2 profissionais sem escala neste dia' });
+    expect(grupo.style.whiteSpace).toBe('nowrap');
+    expect(grupo.parentElement).toHaveTextContent('· 1 consulta fora da escala');
+    expect(screen.queryByRole('list', { name: 'Profissionais sem escala neste dia' })).not.toBeInTheDocument();
+
+    await user.click(grupo);
+    const chips = within(screen.getByRole('list', { name: 'Profissionais sem escala neste dia' })).getAllByRole('listitem');
+    expect(chips.map(c => c.textContent)).toEqual(['Dr. Bruno Nutri · 1 consulta', 'Dra. Carla Fono']);
+    expect(chips[0]).toHaveAttribute('data-consultas', '1');
+    expect(chips[0].style.borderColor).not.toBe(chips[1].style.borderColor);   // destacado
+    expect(chips[1].style.whiteSpace).not.toBe('nowrap');
+    expect(chips[0].parentElement.style.flexWrap).toBe('wrap');
+  });
+
+  it('2. com um profissional só, a coluna estica (1fr) e cabeçalho e corpo seguem iguais', async () => {
+    escalasApi.doDia.mockResolvedValue({ data: [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', DIA_TODO)] });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+    expect(colunasDoCabecalho()).toEqual(['p-psi']);
+    const definicao = screen.getByTestId('agenda-cabecalho').style.gridTemplateColumns;
+    expect(definicao).toBe('54px repeat(1, minmax(152px, 1fr))');
+    expect(screen.getByTestId('agenda-corpo').style.gridTemplateColumns).toBe(definicao);
+  });
+
+  it('3. bloqueadas visíveis: fora da escala e horário passado com hachurados diferentes entre si e da livre, e o motivo no rótulo', async () => {
+    // Agora = 10:00; Ana atende 08–12. 08:00 passou; 13:00 fora; 10:30 livre.
+    escalasApi.doDia.mockResolvedValue({ data: [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', MANHA_SALA1, ['09:00'])] });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    const fora    = screen.getAllByRole('img', { name: '13:00 — fora da escala' })[0];
+    const passado = screen.getAllByRole('img', { name: '08:00 — horário já passou' })[0];
+    const livre   = celula('p-psi', '10:30');
+    expect(fora).toHaveAttribute('title', '13:00 — fora da escala');
+    expect(fora.style.background).toMatch(/repeating-linear-gradient/);
+    expect(passado.style.background).toMatch(/repeating-linear-gradient/);
+    expect(fora.style.background).not.toBe(passado.style.background);
+    expect(livre.style.background).not.toMatch(/gradient/);
+  });
+
+  describe('4. estados vazios com o motivo e atalhos', () => {
+    it('ninguém com escala: motivo, próximo dia livre (pula até ele) e, para Admin, o cadastro de escalas', async () => {
+      logarComo('Admin');
+      // Nenhuma escala hoje (10/03) nem amanhã; dia 12 há horário livre.
+      escalasApi.doDia.mockImplementation(async dia => ({ data: dia === '2031-03-12'
+        ? [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', TARDE)] : [] }));
+      const user = userEvent.setup({ advanceTimers: () => {} });
+      renderApp('/agenda');
+
+      const aviso = await screen.findByRole('status', { name: 'Sem horário livre' });
+      expect(aviso).toHaveTextContent('Nenhum profissional com escala neste dia.');
+      expect(within(aviso).getByRole('link', { name: 'Cadastrar escalas em Profissionais' })).toHaveAttribute('href', '/profissionais');
+
+      await user.click(await within(aviso).findByRole('button', { name: /Ir para o próximo dia com horário livre/ }));
+      expect(await screen.findByText(/12 de março de 2031/)).toBeInTheDocument();
+      await waitFor(() => expect(colunasDoCabecalho()).toEqual(['p-psi']));
+    });
+
+    it('Recepção não vê o link de cadastro; sem dia livre em 14 dias, o botão some', async () => {
+      escalasApi.doDia.mockResolvedValue({ data: [] });
+      renderApp('/agenda');
+      const aviso = await screen.findByRole('status', { name: 'Sem horário livre' });
+      await waitFor(() => expect(escalasApi.doDia).toHaveBeenCalledWith('2031-03-24'));   // 14 dias à frente
+      expect(within(aviso).queryByRole('button', { name: /próximo dia/ })).not.toBeInTheDocument();
+      expect(within(aviso).queryByRole('link')).not.toBeInTheDocument();
+      expect(escalasApi.doDia).not.toHaveBeenCalledWith('2031-03-25');
+    });
+
+    it('há escala hoje, mas todos os horários já passaram', async () => {
+      // Agora = 10:00; faixa 08–10 já terminou; a API não devolve horário livre.
+      escalasApi.doDia.mockResolvedValue({ data: [{ ...escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia',
+        [{ horaInicio: '08:00', horaFim: '10:00', salaId: 's1', salaNome: 'Sala 1' }]), horariosLivres: [] }] });
+      renderApp('/agenda');
+      expect(await screen.findByRole('status', { name: 'Sem horário livre' })).toHaveTextContent('Os horários de hoje já passaram.');
+      expect(colunasDoCabecalho()).toEqual(['p-psi']);   // a grade continua lá, com o aviso por cima
+    });
+
+    it('há escala e o dia não passou, mas sem vaga', async () => {
+      escalasApi.doDia.mockResolvedValue({ data: [{ ...escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', TARDE), horariosLivres: [] }] });
+      renderApp('/agenda');
+      expect(await screen.findByRole('status', { name: 'Sem horário livre' })).toHaveTextContent('Nenhum horário livre neste dia.');
+    });
+
+    it('com horário livre não há aviso', async () => {
+      escalasApi.doDia.mockResolvedValue({ data: [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', TARDE)] });
+      renderApp('/agenda');
+      await screen.findByText('Lia Souza');
+      expect(screen.queryByRole('status', { name: 'Sem horário livre' })).not.toBeInTheDocument();
+    });
   });
 });
 
