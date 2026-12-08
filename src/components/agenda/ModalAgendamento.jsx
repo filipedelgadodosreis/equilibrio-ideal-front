@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useProfissionais, useDisponibilidade, useCriarAgendamento, useParametrosConsulta } from '../../hooks/useAgenda';
+import { useEscalaDoDia } from '../../hooks/useEscala';
 import { pacientesApi } from '../../api/pacientes';
 import { horaDeIso } from '../../utils/horarios';
 
@@ -34,6 +35,11 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
   const [erro, setErro]       = useState('');
 
   const { data: profs = [] }  = useProfissionais(esp);
+  // Só quem tem escala na data escolhida. Sem a escala (erro), lista todos.
+  const escalaDia             = useEscalaDoDia(data, { enabled: aberto });
+  const idsComEscala          = escalaDia.data ? new Set(escalaDia.data.map(e => e.profissionalId)) : null;
+  const profsDoDia            = idsComEscala ? profs.filter(p => idsComEscala.has(p.id)) : profs;
+  const profSemEscala         = !!profId && !!idsComEscala && !idsComEscala.has(profId);
   const disponibilidade       = useDisponibilidade(profId, new Date(data + 'T12:00:00'), paciente?.id);
   const slots                 = disponibilidade.data;
   // Duração e valor vêm da API (ValoresConsulta, ou 30 min padrão sem valor
@@ -144,7 +150,7 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
 
   function podeProsseguir() {
     if (passo === 1) return !!paciente;
-    if (passo === 2) return !!profId && !!horario && !semSala;
+    if (passo === 2) return !!profId && !profSemEscala && !!horario && !!horariosDisponiveis?.includes(horario) && !semSala;
     return true;
   }
 
@@ -246,6 +252,14 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
           {/* ── PASSO 1: Busca de Paciente ── */}
           {passo === 1 && (
             <div>
+              {contextoInicial?.profissional && contextoInicial?.hora && (
+                <div aria-label="Horário escolhido na agenda" style={{ marginBottom: 14, padding: '8px 12px', background: 'var(--sky-pale)', borderRadius: 8, fontSize: 12, color: 'var(--navy)' }}>
+                  {[contextoInicial.profissional.nome,
+                    contextoInicial.data && format(contextoInicial.data, 'dd/MM/yyyy'),
+                    contextoInicial.hora,
+                    contextoInicial.sala?.nome].filter(Boolean).join(' · ')}
+                </div>
+              )}
               <label style={labelStyle}>Buscar paciente</label>
               <input
                 autoFocus
@@ -335,24 +349,12 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 </select>
               </div>
 
-              <div>
-                <label style={labelStyle}>Profissional</label>
-                <select
-                  value={profId || ''}
-                  onChange={e => { setProfId(e.target.value || null); setHorario(null); }}
-                  style={inputStyle}
-                >
-                  <option value="">Selecione...</option>
-                  {profs.map(p => (
-                    <option key={p.id} value={p.id}>{p.nome}</option>
-                  ))}
-                </select>
-              </div>
 
               <div style={{ display: 'flex', gap: 12 }}>
                 <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>Data</label>
+                  <label htmlFor="modal-data" style={labelStyle}>Data</label>
                   <input
+                    id="modal-data"
                     type="date"
                     value={data}
                     onChange={e => { setData(e.target.value); setHorario(null); }}
@@ -368,7 +370,32 @@ export function ModalAgendamento({ aberto, onFechar, contextoInicial = null }) {
                 </div>
               </div>
 
-              {profId && (
+              <div>
+                <label htmlFor="modal-profissional" style={labelStyle}>Profissional</label>
+                <select
+                  id="modal-profissional"
+                  value={profId || ''}
+                  onChange={e => { setProfId(e.target.value || null); setHorario(null); }}
+                  aria-invalid={profSemEscala || undefined}
+                  aria-describedby={profSemEscala ? 'modal-profissional-aviso' : undefined}
+                  style={{ ...inputStyle, ...(profSemEscala ? { borderColor: '#C53030' } : {}) }}
+                >
+                  <option value="">{idsComEscala && profsDoDia.length === 0 ? 'Ninguém desta especialidade tem escala neste dia' : 'Selecione...'}</option>
+                  {profsDoDia.map(p => (
+                    <option key={p.id} value={p.id}>{p.nome}</option>
+                  ))}
+                  {profSemEscala && profSelecionado && (
+                    <option value={profSelecionado.id}>{profSelecionado.nome} (sem escala neste dia)</option>
+                  )}
+                </select>
+                {profSemEscala && (
+                  <div id="modal-profissional-aviso" role="alert" style={{ marginTop: 4, fontSize: 11, color: '#C53030' }}>
+                    {profSelecionado?.nome || 'O profissional'} não tem escala em {format(new Date(data + 'T12:00:00'), 'dd/MM/yyyy')}. Escolha outro profissional ou outra data.
+                  </div>
+                )}
+              </div>
+
+              {profId && !profSemEscala && (
                 <div>
                   <label style={labelStyle}>
                     Horário {horariosDisponiveis === null && !disponibilidade.isError ? '(carregando...)' : ''}

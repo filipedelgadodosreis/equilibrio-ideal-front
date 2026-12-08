@@ -9,4 +9,7 @@ export const escalasApi = {
   atualizar:    (faixaId, faixa)        => client.put(`/escala/${faixaId}`, faixa),
   excluir:      (faixaId)               => client.delete(`/escala/${faixaId}`),
   divergencias: (profissionalId)        => client.get('/escala/divergencias', { params: { profissionalId } }),
+  // [{ profissionalId, nome, especialidade, faixas: [{ horaInicio, horaFim, salaId, salaNome }],
+  //    horariosLivres: [{ hora, salaId, salaNome }] }] — só quem tem escala na data.
+  doDia:        (data)                  => client.get('/escala/dia', { params: { data } }),
 };

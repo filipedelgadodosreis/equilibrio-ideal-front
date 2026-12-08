@@ -60,11 +60,17 @@ export function useParametrosConsulta(profissionalId, pacienteId) {
   });
 }
 
+// A escala do dia traz os horários livres: muda junto com a agenda.
+function invalidarAgenda(qc) {
+  qc.invalidateQueries({ queryKey: ['agendamentos'] });
+  qc.invalidateQueries({ queryKey: ['escala-dia'] });
+}
+
 export function useCriarAgendamento() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: agendamentosApi.criar,
-    onSuccess:  () => qc.invalidateQueries({ queryKey: ['agendamentos'] }),
+    onSuccess:  () => invalidarAgenda(qc),
   });
 }
 
@@ -73,7 +79,7 @@ export function useAlterarStatus() {
   return useMutation({
     mutationFn: ({ id, status, motivo }) =>
       agendamentosApi.alterarStatus(id, status, motivo),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['agendamentos'] }),
+    onSuccess: () => invalidarAgenda(qc),
   });
 }
 
@@ -103,7 +109,7 @@ export function useAcaoAgendamento() {
     mutationFn: ({ id, acao, dados }) => FUNCOES_ACAO[acao](id, dados),
     onSuccess:  (res, { id }) => {
       qc.setQueryData(['agendamento', id], res);
-      qc.invalidateQueries({ queryKey: ['agendamentos'] });
+      invalidarAgenda(qc);
       qc.invalidateQueries({ queryKey: ['paciente'] });
       qc.invalidateQueries({ queryKey: ['paciente-historico'] });
     },

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { format, addDays, subDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useAgendamentos, useProfissionais, useSalas } from '../hooks/useAgenda';
+import { useEscalaDoDia } from '../hooks/useEscala';
 import { AgendaCard } from '../components/agenda/AgendaCard';
 import { SlotDisponivel } from '../components/agenda/SlotDisponivel';
 import { ModalAgendamento } from '../components/agenda/ModalAgendamento';
@@ -23,6 +24,15 @@ for (let h = 8; h < 21; h++) {
   HORARIOS.push(`${String(h).padStart(2, '0')}:00`);
   if (h < 20) HORARIOS.push(`${String(h).padStart(2, '0')}:30`);
 }
+
+// Fim da célula de 30 min ('08:30' → '09:00'); strings HH:mm comparam em ordem.
+function fimDaCelula(hora) {
+  const [h, m] = hora.split(':').map(Number);
+  const t = h * 60 + m + 30;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+const HACHURA_FORA = 'repeating-linear-gradient(135deg, var(--sky-mist), var(--sky-mist) 5px, #fff 5px, #fff 10px)';
 
 const ESPECIALIDADES = [
   { value: 'Psicologia',     label: 'Psicologia',     cls: 'psico', ini: 'Psi' },
@@ -226,6 +236,7 @@ export default function Agenda() {
   const [filtroProf, setFiltroProf] = useState(null);
   const [filtroSala, setFiltroSala] = useState(null);
   const [busca, setBusca]           = useState('');
+  const [verSemEscala, setVerSemEscala] = useState(false);
 
   const isProfissional = usuario?.perfil === 'Profissional';
 
@@ -243,6 +254,31 @@ export default function Agenda() {
     if (busca)      list = list.filter(p => p.nome?.toLowerCase().includes(busca.toLowerCase()));
     return list;
   })();
+
+  // Escala do dia: por padrão só aparece quem tem escala na data; os demais
+  // ficam no grupo recolhido "Sem escala neste dia". Se a escala não carregar,
+  // a grade volta ao comportamento antigo (todos, sem bloqueio) com um aviso.
+  const escalaDia      = useEscalaDoDia(data);
+  const semInfoEscala  = escalaDia.isError;
+  const escalaPorProf  = new Map((escalaDia.data ?? []).map(e => [e.profissionalId, e]));
+  const comEscala      = semInfoEscala ? profissionais : profissionais.filter(p => escalaPorProf.has(p.id));
+  const semEscala      = semInfoEscala ? [] : profissionais.filter(p => !escalaPorProf.has(p.id));
+  // "Disponíveis" = tem escala no dia E ao menos um horário livre.
+  const disponiveis    = semInfoEscala ? comEscala : comEscala.filter(p => escalaPorProf.get(p.id).horariosLivres.length > 0);
+  const colunas        = modoDisp ? disponiveis : [...comEscala, ...(verSemEscala ? semEscala : [])];
+  const podeAgendar    = !isProfissional;
+
+  /** fora (bloqueada) | livre (clicável, com a sala) | ocupada (consulta longa, faixa sem sala). */
+  function situacaoCelula(prof, hora) {
+    if (semInfoEscala) return { livre: true, sala: null };
+    const esc = escalaPorProf.get(prof.id);
+    const fim = fimDaCelula(hora);
+    const faixa = esc?.faixas.find(f => hora >= f.horaInicio && fim <= f.horaFim);
+    if (!faixa) return { fora: true };
+    const livre = esc.horariosLivres.find(h => h.hora === hora);
+    if (livre) return { livre: true, sala: { id: livre.salaId, nome: livre.salaNome } };
+    return { semSala: !faixa.salaId };
+  }
 
   const agendamentosFiltrados = filtroSala
     ? agendamentos.filter(a => a.salaId === filtroSala)
@@ -276,6 +312,7 @@ export default function Agenda() {
     value: s.id,
     label: s.nome || s.identificacao || `Sala ${s.numero ?? s.id}`,
   }));
+  const consultasSemEscala = agendamentosFiltrados.filter(a => semEscala.some(p => p.id === a.profissionalId)).length;
   const profSelecionado = todosProfs.find(p => p.id === filtroProf);
   const salaSelecionada = salas.find(s => s.id === filtroSala);
 
@@ -402,7 +439,11 @@ export default function Agenda() {
 
             {/* Toggle disponíveis */}
             <div
+              role="switch"
+              aria-checked={modoDisp}
+              tabIndex={0}
               onClick={() => setModoDisp(m => !m)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setModoDisp(m => !m); } }}
               style={{
                 display:     'flex',
                 alignItems:  'center',
@@ -492,11 +533,11 @@ export default function Agenda() {
 
         {/* ── Grade ── */}
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          {isLoading ? (
+          {isLoading || escalaDia.isLoading ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-soft)', fontSize: 13 }}>
               Carregando agenda...
             </div>
-          ) : profissionais.length === 0 ? (
+          ) : profissionais.length === 0 && !semInfoEscala ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-soft)', fontSize: 13 }}>
               Nenhum profissional encontrado.
             </div>
@@ -536,14 +577,52 @@ export default function Agenda() {
                 </div>
               )}
 
-              {/* Scroll container único — sincroniza horas + colunas */}
+              {semInfoEscala && (
+                <div role="alert" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', background: '#FFF5F5', borderBottom: '1px solid #FED7D7', color: '#C53030', fontSize: 11 }}>
+                  <span style={{ flex: 1 }}>Não foi possível carregar a escala do dia: mostrando todos os profissionais, sem bloqueio de horários.</span>
+                  <button type="button" onClick={() => escalaDia.refetch()} style={{ border: '1px solid #C53030', background: '#fff', color: '#C53030', borderRadius: 6, padding: '2px 9px', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>
+                    Tentar de novo
+                  </button>
+                </div>
+              )}
+
+              {/* Grupo recolhido: quem não tem escala na data */}
+              {!modoDisp && semEscala.length > 0 && (
+                <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px', background: 'var(--sky-mist)', borderBottom: '1px solid rgba(212,232,242,.6)', fontSize: 10.5, color: 'var(--text-soft)' }}>
+                  <button
+                    type="button"
+                    aria-expanded={verSemEscala}
+                    onClick={() => setVerSemEscala(v => !v)}
+                    style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'var(--font-lato)', fontSize: 10.5, fontWeight: 700, color: 'var(--navy)' }}
+                  >
+                    {verSemEscala ? '▾' : '▸'} Sem escala neste dia ({semEscala.length})
+                  </button>
+                  {consultasSemEscala > 0 && (
+                    <span style={{ color: '#C05621', fontWeight: 700 }}>
+                      · {consultasSemEscala} {consultasSemEscala === 1 ? 'consulta' : 'consultas'} fora da escala
+                    </span>
+                  )}
+                  {!verSemEscala && (
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {semEscala.map(p => p.nome).join(', ')}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {colunas.length === 0 ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-soft)', fontSize: 13 }}>
+                  {modoDisp ? 'Nenhum profissional com horário livre neste dia.' : 'Nenhum profissional com escala neste dia.'}
+                </div>
+              ) : (
+              /* Scroll container único — sincroniza horas + colunas */
               <div style={{ flex: 1, overflow: 'auto' }}>
-                <div style={{ minWidth: `${LARGURA_HORAS + profissionais.length * LARGURA_COLUNA}px` }}>
+                <div style={{ minWidth: `${LARGURA_HORAS + colunas.length * LARGURA_COLUNA}px` }}>
 
                   {/* Cabeçalhos sticky — mesmas colunas do corpo */}
                   <div data-testid="agenda-cabecalho" style={{
                     display:      'grid',
-                    gridTemplateColumns: colunasDaGrade(profissionais.length),
+                    gridTemplateColumns: colunasDaGrade(colunas.length),
                     position:     'sticky',
                     top:          0,
                     zIndex:       10,
@@ -551,8 +630,9 @@ export default function Agenda() {
                     borderBottom: '1px solid var(--border)',
                   }}>
                     <div style={{ boxSizing: 'border-box', borderRight: '1px solid var(--border)' }} />
-                    {profissionais.map(prof => {
+                    {colunas.map(prof => {
                       const esp = ESPECIALIDADES.find(e => e.value === prof.especialidade);
+                      const semEscalaNoDia = !semInfoEscala && !escalaPorProf.has(prof.id);
                       const st  = ESP_STYLE[esp?.cls] || ESP_STYLE.psico;
                       return (
                         <div key={prof.id} data-coluna={prof.id} style={{
@@ -573,7 +653,7 @@ export default function Agenda() {
                             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--navy)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{prof.nome}</div>
                             <div style={{ fontSize: 9, color: 'var(--text-soft)', display: 'flex', alignItems: 'center', gap: 3, marginTop: 1 }}>
                               <span style={{ width: 5, height: 5, borderRadius: '50%', background: st.border, flexShrink: 0, display: 'inline-block' }} />
-                              {prof.especialidade}{prof.sala ? ` · ${prof.sala}` : ''}
+                              {semEscalaNoDia ? 'Sem escala neste dia' : `${prof.especialidade}${prof.sala ? ` · ${prof.sala}` : ''}`}
                             </div>
                           </div>
                         </div>
@@ -582,7 +662,7 @@ export default function Agenda() {
                   </div>
 
                   {/* Corpo da grade — mesmas colunas do cabeçalho */}
-                  <div data-testid="agenda-corpo" style={{ display: 'grid', gridTemplateColumns: colunasDaGrade(profissionais.length) }}>
+                  <div data-testid="agenda-corpo" style={{ display: 'grid', gridTemplateColumns: colunasDaGrade(colunas.length) }}>
                     {/* Calha de horas (dentro do scroll — sincroniza verticalmente) */}
                     <div style={{ boxSizing: 'border-box', background: '#fff', borderRight: '1px solid var(--border)' }}>
                       {HORARIOS.map(hora => (
@@ -597,7 +677,7 @@ export default function Agenda() {
                     </div>
 
                     {/* Colunas dos profissionais */}
-                    {profissionais.map(prof => (
+                    {colunas.map(prof => (
                       <div key={prof.id} data-coluna={prof.id} style={{
                         boxSizing: 'border-box', minWidth: 0,
                         borderRight: '1px solid var(--border)',
@@ -605,23 +685,30 @@ export default function Agenda() {
                       }}>
                         {HORARIOS.map(hora => {
                           const agend = getAgendamento(prof.id, hora);
+                          const sit   = agend ? null : situacaoCelula(prof, hora);
+                          const situacao = agend ? 'consulta' : sit.fora ? 'fora' : sit.livre ? 'livre' : 'ocupada';
                           return (
-                            <div key={hora} style={{
-                              height:       56,
-                              borderBottom: '1px solid rgba(212,232,242,.45)',
-                              cursor:       'pointer',
-                              position:     'relative',
-                              transition:   'background .15s',
-                            }}
-                              onMouseOver={e => { if (!agend) e.currentTarget.style.background = 'rgba(125,168,201,.05)'; }}
-                              onMouseOut={e => e.currentTarget.style.background = 'transparent'}
+                            <div key={hora} data-hora={hora} data-situacao={situacao}
+                              title={sit?.fora ? 'Fora da escala' : sit?.semSala ? 'Faixa sem sala — ajuste a escala do profissional' : undefined}
+                              style={{
+                                height:       56,
+                                borderBottom: '1px solid rgba(212,232,242,.45)',
+                                position:     'relative',
+                                background:   sit?.fora ? HACHURA_FORA : 'transparent',
+                                cursor:       sit?.fora ? 'not-allowed' : 'default',
+                              }}
                             >
                               {agend ? (
                                 <div style={{ position: 'absolute', left: 3, right: 3, top: 2 }}>
                                   <AgendaCard agendamento={agend} onClick={() => setDetalheId(agend.id)} />
                                 </div>
-                              ) : modoDisp ? (
-                                <SlotDisponivel hora={hora} onClick={() => abrirModal({ profissional: prof, hora, data })} />
+                              ) : sit.livre && podeAgendar ? (
+                                <SlotDisponivel
+                                  hora={hora}
+                                  destaque={modoDisp}
+                                  rotulo={`Agendar com ${prof.nome} às ${hora}${sit.sala ? ` · ${sit.sala.nome}` : ''}`}
+                                  onClick={() => abrirModal({ profissional: prof, hora, data, sala: sit.sala })}
+                                />
                               ) : null}
                             </div>
                           );
@@ -632,6 +719,7 @@ export default function Agenda() {
 
                 </div>
               </div>
+              )}
             </>
           )}
         </div>
