@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { format, addDays, subDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useAgendamentos, useProfissionais, useSalas } from '../hooks/useAgenda';
-import { useEscalaDoDia } from '../hooks/useEscala';
+import { useEscalaDoDia, useProximoDiaLivre } from '../hooks/useEscala';
 import { AgendaCard } from '../components/agenda/AgendaCard';
 import { SlotDisponivel } from '../components/agenda/SlotDisponivel';
 import { ModalAgendamento } from '../components/agenda/ModalAgendamento';
@@ -17,7 +17,9 @@ import Sidebar from '../components/Sidebar';
 // partir da 2ª coluna, as consultas ficavam sob o profissional errado.
 const LARGURA_HORAS  = 54;
 const LARGURA_COLUNA = 152;
-const colunasDaGrade = n => `${LARGURA_HORAS}px repeat(${n}, ${LARGURA_COLUNA}px)`;
+// Colunas esticam até ocupar a largura disponível (1fr), com mínimo de
+// LARGURA_COLUNA; com muitos profissionais, a grade rola na horizontal.
+const colunasDaGrade = n => `${LARGURA_HORAS}px repeat(${n}, minmax(${LARGURA_COLUNA}px, 1fr))`;
 
 const HORARIOS = [];
 for (let h = 8; h < 21; h++) {
@@ -32,7 +34,36 @@ function fimDaCelula(hora) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
-const HACHURA_FORA = 'repeating-linear-gradient(135deg, var(--sky-mist), var(--sky-mist) 5px, #fff 5px, #fff 10px)';
+// Bloqueios visíveis e distintos entre si e da célula livre (branca).
+const HACHURA_FORA    = 'repeating-linear-gradient(135deg, #DCE3EA 0, #DCE3EA 2px, #F4F7FA 2px, #F4F7FA 9px)';
+const HACHURA_PASSADO = 'repeating-linear-gradient(45deg, #E6E9ED 0, #E6E9ED 1px, #FAFBFC 1px, #FAFBFC 5px)';
+
+// Última célula de 30 min que cabe na faixa ('08:00'–'12:00' → '11:30').
+function ultimaCelula(f) {
+  const min = h => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
+  const t = Math.floor((min(f.horaFim) - 30) / 30) * 30;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+/** Por que não há horário livre, com atalhos: próximo dia livre e, para Admin, o cadastro de escalas. */
+function AvisoSemHorario({ motivo, proximoDia, onIrPara, ehAdmin, cheio }) {
+  return (
+    <div role="status" aria-label="Sem horário livre" style={cheio
+      ? { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, color: 'var(--text-soft)', fontSize: 13 }
+      : { flexShrink: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '6px 12px', background: '#FFFBEB', borderBottom: '1px solid #F6E05E', color: '#744210', fontSize: 11.5 }}>
+      <span style={{ fontWeight: 700 }}>{motivo}</span>
+      {proximoDia && (
+        <button type="button" onClick={() => onIrPara(proximoDia)}
+                style={{ border: '1.5px solid var(--navy)', background: '#fff', color: 'var(--navy)', borderRadius: 7, padding: '4px 11px', fontFamily: 'var(--font-lato)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+          Ir para o próximo dia com horário livre ({format(new Date(`${proximoDia}T12:00:00`), "EEE, dd/MM", { locale: ptBR })})
+        </button>
+      )}
+      {ehAdmin && (
+        <Link to="/profissionais" style={{ fontSize: 11, fontWeight: 700, color: 'var(--navy)' }}>Cadastrar escalas em Profissionais</Link>
+      )}
+    </div>
+  );
+}
 
 const ESPECIALIDADES = [
   { value: 'Psicologia',     label: 'Psicologia',     cls: 'psico', ini: 'Psi' },
@@ -245,6 +276,7 @@ export default function Agenda() {
   }, []);
 
   const isProfissional = usuario?.perfil === 'Profissional';
+  const ehAdmin        = usuario?.perfil === 'Admin';
 
   // Profissional: a API já restringe à própria agenda (o token não traz o
   // profissionalId, que antes ia como undefined e não filtrava nada).
@@ -289,6 +321,19 @@ export default function Agenda() {
     return { semSala: !faixa.salaId };
   }
 
+  // Estado vazio / aviso com o motivo certo.
+  const totalLivres = comEscala.reduce((n, p) => n + (escalaPorProf.get(p.id)?.horariosLivres.length ?? 0), 0);
+  const motivoSemHorario =
+      semInfoEscala || escalaDia.isLoading ? null
+    : comEscala.length === 0               ? 'Nenhum profissional com escala neste dia.'
+    : totalLivres > 0                      ? null
+    : diaGrade < agora.dia                 ? 'Os horários deste dia já passaram.'
+    : diaGrade === agora.dia && comEscala.every(p => escalaPorProf.get(p.id).faixas.every(f => ultimaCelula(f) < agora.hora))
+                                           ? 'Os horários de hoje já passaram.'
+    :                                        'Nenhum horário livre neste dia.';
+  const proximoLivre = useProximoDiaLivre(diaGrade, profissionais.map(p => p.id), { enabled: !!motivoSemHorario });
+  const irPara = dia => setData(new Date(`${dia}T12:00:00`));
+
   const agendamentosFiltrados = filtroSala
     ? agendamentos.filter(a => a.salaId === filtroSala)
     : agendamentos;
@@ -321,7 +366,8 @@ export default function Agenda() {
     value: s.id,
     label: s.nome || s.identificacao || `Sala ${s.numero ?? s.id}`,
   }));
-  const consultasSemEscala = agendamentosFiltrados.filter(a => semEscala.some(p => p.id === a.profissionalId)).length;
+  const consultasDoProf    = id => agendamentosFiltrados.filter(a => a.profissionalId === id).length;
+  const consultasSemEscala = semEscala.reduce((n, p) => n + consultasDoProf(p.id), 0);
   const profSelecionado = todosProfs.find(p => p.id === filtroProf);
   const salaSelecionada = salas.find(s => s.id === filtroSala);
 
@@ -597,32 +643,51 @@ export default function Agenda() {
 
               {/* Grupo recolhido: quem não tem escala na data */}
               {!modoDisp && semEscala.length > 0 && (
-                <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px', background: 'var(--sky-mist)', borderBottom: '1px solid rgba(212,232,242,.6)', fontSize: 10.5, color: 'var(--text-soft)' }}>
-                  <button
-                    type="button"
-                    aria-expanded={verSemEscala}
-                    onClick={() => setVerSemEscala(v => !v)}
-                    style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'var(--font-lato)', fontSize: 10.5, fontWeight: 700, color: 'var(--navy)' }}
-                  >
-                    {verSemEscala ? '▾' : '▸'} Sem escala neste dia ({semEscala.length})
-                  </button>
-                  {consultasSemEscala > 0 && (
-                    <span style={{ color: '#C05621', fontWeight: 700 }}>
-                      · {consultasSemEscala} {consultasSemEscala === 1 ? 'consulta' : 'consultas'} fora da escala
-                    </span>
-                  )}
-                  {!verSemEscala && (
-                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {semEscala.map(p => p.nome).join(', ')}
-                    </span>
+                <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '5px 12px', background: 'var(--sky-mist)', borderBottom: '1px solid rgba(212,232,242,.6)', fontSize: 10.5, color: 'var(--text-soft)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+                    <button
+                      type="button"
+                      aria-expanded={verSemEscala}
+                      onClick={() => setVerSemEscala(v => !v)}
+                      style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'var(--font-lato)', fontSize: 10.5, fontWeight: 700, color: 'var(--navy)', whiteSpace: 'nowrap' }}
+                    >
+                      {verSemEscala ? '▾' : '▸'} {semEscala.length} {semEscala.length === 1 ? 'profissional' : 'profissionais'} sem escala neste dia
+                    </button>
+                    {consultasSemEscala > 0 && (
+                      <span style={{ color: '#C05621', fontWeight: 700 }}>
+                        · {consultasSemEscala} {consultasSemEscala === 1 ? 'consulta' : 'consultas'} fora da escala
+                      </span>
+                    )}
+                  </div>
+                  {verSemEscala && (
+                    <ul aria-label="Profissionais sem escala neste dia" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, listStyle: 'none', margin: 0, padding: 0 }}>
+                      {semEscala.map(p => {
+                        const st = ESP_STYLE[ESPECIALIDADES.find(e => e.value === p.especialidade)?.cls] || ESP_STYLE.psico;
+                        const n  = consultasDoProf(p.id);
+                        return (
+                          <li key={p.id} data-consultas={n} style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 14,
+                            border: `1.5px solid ${n > 0 ? '#ED8936' : 'var(--border)'}`,
+                            background: n > 0 ? '#FFFAF0' : '#fff',
+                            color: n > 0 ? '#C05621' : 'var(--navy)', fontWeight: 700,
+                          }}>
+                            <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: st.border, display: 'inline-block' }} />
+                            {p.nome}{n > 0 && ` · ${n} ${n === 1 ? 'consulta' : 'consultas'}`}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                 </div>
               )}
 
+              {colunas.length > 0 && motivoSemHorario && (
+                <AvisoSemHorario motivo={motivoSemHorario} proximoDia={proximoLivre.data} onIrPara={irPara} ehAdmin={ehAdmin} />
+              )}
+
               {colunas.length === 0 ? (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-soft)', fontSize: 13 }}>
-                  {modoDisp ? 'Nenhum profissional com horário livre neste dia.' : 'Nenhum profissional com escala neste dia.'}
-                </div>
+                <AvisoSemHorario cheio motivo={motivoSemHorario ?? 'Nenhum profissional com horário livre neste dia.'}
+                                 proximoDia={proximoLivre.data} onIrPara={irPara} ehAdmin={ehAdmin} />
               ) : (
               /* Scroll container único — sincroniza horas + colunas */
               <div style={{ flex: 1, overflow: 'auto' }}>
@@ -696,15 +761,18 @@ export default function Agenda() {
                           const agend = getAgendamento(prof.id, hora);
                           const sit   = agend ? null : situacaoCelula(prof, hora);
                           const situacao = agend ? 'consulta' : sit.passado ? 'passado' : sit.fora ? 'fora' : sit.livre ? 'livre' : 'ocupada';
+                          const motivoCelula = situacao === 'fora' ? 'fora da escala'
+                            : situacao === 'passado' ? 'horário já passou'
+                            : sit?.semSala ? 'faixa sem sala, ajuste a escala do profissional' : null;
                           return (
                             <div key={hora} data-hora={hora} data-situacao={situacao}
-                              title={sit?.passado ? 'Horário já passou' : sit?.fora ? 'Fora da escala' : sit?.semSala ? 'Faixa sem sala — ajuste a escala do profissional' : undefined}
+                              {...(motivoCelula ? { role: 'img', 'aria-label': `${hora} — ${motivoCelula}`, title: `${hora} — ${motivoCelula}` } : {})}
                               style={{
                                 height:       56,
                                 borderBottom: '1px solid rgba(212,232,242,.45)',
                                 position:     'relative',
-                                background:   sit?.fora ? HACHURA_FORA : sit?.passado ? 'rgba(212,232,242,.25)' : 'transparent',
-                                cursor:       sit?.fora || sit?.passado ? 'not-allowed' : 'default',
+                                background:   situacao === 'fora' ? HACHURA_FORA : situacao === 'passado' ? HACHURA_PASSADO : '#fff',
+                                cursor:       situacao === 'fora' || situacao === 'passado' ? 'not-allowed' : 'default',
                               }}
                             >
                               {agend ? (
