@@ -16,6 +16,7 @@ vi.mock('../../hooks/useAgenda', () => ({
   useSalas:            () => ({ data: [] }),
   useDisponibilidade:  vi.fn(() => ({ data: undefined })),
   useCriarAgendamento: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useParametrosConsulta: () => ({ data: undefined }),
 }));
 
 const busca = () => screen.queryByPlaceholderText('Nome ou CPF...');

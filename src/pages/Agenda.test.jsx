@@ -74,4 +74,35 @@ describe('agenda — correções da fatia 0', () => {
     expect(await within(detalhe).findByRole('button', { name: 'Confirmar' })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Nome ou CPF...')).not.toBeInTheDocument();
   });
+
+  it('cabeçalho e corpo da grade usam a mesma definição de colunas', async () => {
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    const cabecalho = screen.getByTestId('agenda-cabecalho');
+    const corpo     = screen.getByTestId('agenda-corpo');
+
+    // Mesma grade (largura de cada coluna) nas duas partes…
+    expect(cabecalho.style.display).toBe('grid');
+    expect(corpo.style.display).toBe('grid');
+    expect(cabecalho.style.gridTemplateColumns).toBe('54px repeat(2, 152px)');
+    expect(corpo.style.gridTemplateColumns).toBe(cabecalho.style.gridTemplateColumns);
+    // …com o mesmo número de colunas, na mesma ordem de profissionais.
+    expect(corpo.children).toHaveLength(cabecalho.children.length);
+    const ordem = el => [...el.querySelectorAll(':scope > [data-coluna]')].map(c => c.dataset.coluna);
+    expect(ordem(corpo)).toEqual(ordem(cabecalho));
+    expect(ordem(cabecalho)).toEqual(['p-psi', 'p-nutri']);
+    // Sem largura própria que somaria padding fora do border-box.
+    [...cabecalho.children, ...corpo.children].forEach(c => {
+      expect(c.style.width).toBe('');
+      expect(c.style.boxSizing).toBe('border-box');
+    });
+  });
+
+  it('a consulta fica na coluna do seu profissional', async () => {
+    renderApp('/agenda');
+    const card = await screen.findByText('Lia Souza');
+    expect(card.closest('[data-coluna]').dataset.coluna).toBe('p-psi');
+  });
 });
+

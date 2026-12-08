@@ -1,0 +1,110 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ModalAgendamento } from './ModalAgendamento';
+import { pacientesApi } from '../../api/pacientes';
+import { useDisponibilidade, useParametrosConsulta } from '../../hooks/useAgenda';
+
+// Fatia 0.1: erro da disponibilidade com "tentar de novo", dia sem horários,
+// duração vinda da API e aviso de valor não cadastrado.
+
+vi.mock('../../api/pacientes', () => ({ pacientesApi: { listar: vi.fn(), obter: vi.fn() } }));
+vi.mock('../../hooks/useAgenda', () => ({
+  useProfissionais:      () => ({ data: [{ id: 'prof1', nome: 'Dra. Ana', especialidade: 'Psicologia' }] }),
+  useSalas:              () => ({ data: [] }),
+  useDisponibilidade:    vi.fn(),
+  useParametrosConsulta: vi.fn(),
+  useCriarAgendamento:   () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+const CONTEXTO = {
+  pacienteId: 'pac1', pacienteNome: 'Lia Souza',
+  profissional: { id: 'prof1', especialidade: 'Psicologia' }, data: new Date(2031, 2, 10, 12),
+};
+
+async function abrirNoPasso2() {
+  pacientesApi.obter.mockResolvedValue({ data: { id: 'pac1', nome: 'Lia Souza', convenioNome: 'Unimed' } });
+  render(<ModalAgendamento aberto onFechar={vi.fn()} contextoInicial={CONTEXTO} />);
+  await screen.findByRole('button', { name: '← Voltar' });
+}
+
+const horario = h => screen.getByRole('button', { name: h });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useParametrosConsulta.mockReturnValue({ data: { duracaoMinutos: 30, duracaoPadrao: true, valor: null, valorCadastrado: false } });
+});
+
+describe('modal — horários', () => {
+  it('erro da API: mostra a mensagem e deixa tentar de novo (não fica em "carregando")', async () => {
+    const refetch = vi.fn();
+    useDisponibilidade.mockReturnValue({
+      data: undefined, isError: true, refetch,
+      error: { response: { status: 400, data: { mensagem: 'Profissional não encontrado.' } } },
+    });
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+
+    const alerta = screen.getByRole('alert');
+    expect(alerta).toHaveTextContent('Profissional não encontrado.');
+    expect(screen.queryByText(/carregando/)).not.toBeInTheDocument();
+
+    await user.click(within(alerta).getByRole('button', { name: 'Tentar de novo' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('dia sem horários: avisa e não libera nenhum (antes liberava todos)', async () => {
+    useDisponibilidade.mockReturnValue({ data: [], isError: false });
+    await abrirNoPasso2();
+
+    expect(screen.getByText('Nenhum horário disponível neste dia.')).toBeInTheDocument();
+    expect(horario('09:00')).toBeDisabled();
+    expect(horario('14:30')).toBeDisabled();
+  });
+
+  it('só os horários devolvidos pela API ficam habilitados', async () => {
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z' }], isError: false });
+    await abrirNoPasso2();
+
+    expect(horario('09:00')).toBeEnabled();
+    expect(horario('09:30')).toBeDisabled();
+  });
+});
+
+describe('modal — duração e valor', () => {
+  beforeEach(() => {
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z' }], isError: false });
+  });
+
+  it('sem valor cadastrado: 30 min (padrão) e aviso no Confirmar', async () => {
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+
+    expect(screen.getByLabelText('Duração')).toHaveTextContent('30 min(padrão)');
+    await user.click(horario('09:00'));
+    await user.click(screen.getByRole('button', { name: 'Próximo →' }));
+
+    expect(screen.getByRole('note')).toHaveTextContent('Valor não cadastrado para este convênio e especialidade.');
+    expect(screen.getByText('30 min')).toBeInTheDocument();
+  });
+
+  it('com valor cadastrado: duração dele, valor no resumo e sem aviso', async () => {
+    useParametrosConsulta.mockReturnValue({ data: { duracaoMinutos: 50, duracaoPadrao: false, valor: 150, valorCadastrado: true } });
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+
+    expect(screen.getByLabelText('Duração')).toHaveTextContent('50 min');
+    expect(screen.getByLabelText('Duração')).not.toHaveTextContent('padrão');
+    await user.click(horario('09:00'));
+    await user.click(screen.getByRole('button', { name: 'Próximo →' }));
+
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.getByText(/R\$\s?150,00/)).toBeInTheDocument();
+  });
+
+  it('consulta pede parâmetros com profissional e paciente', async () => {
+    useDisponibilidade.mockReturnValue({ data: [], isError: false });
+    await abrirNoPasso2();
+    expect(useParametrosConsulta).toHaveBeenLastCalledWith('prof1', 'pac1');
+  });
+});
