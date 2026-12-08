@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { agendamentosApi } from '../api/agendamentos';
 import { profissionaisApi } from '../api/profissionais';
 import { salasApi } from '../api/salas';
@@ -59,5 +60,18 @@ describe('agenda — correções da fatia 0', () => {
     expect(within(card.closest('[style]').parentElement).getByText(/Agendado/)).toBeInTheDocument();
     // Só uma vez: na coluna do profissional certo, não em todas.
     expect(screen.getAllByText('Lia Souza')).toHaveLength(1);
+  });
+
+  it('clicar numa consulta abre o detalhe com ações, não o modal de nova consulta', async () => {
+    agendamentosApi.obter.mockResolvedValue({ data: { ...AGENDA[0], acoes: ['Confirmar', 'Cancelar'] } });
+    const user = userEvent.setup();
+    renderApp('/agenda');
+
+    await user.click(await screen.findByText('Lia Souza'));
+
+    const detalhe = await screen.findByRole('dialog', { name: 'Detalhe da consulta' });
+    expect(agendamentosApi.obter).toHaveBeenCalledWith('a1');
+    expect(await within(detalhe).findByRole('button', { name: 'Confirmar' })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Nome ou CPF...')).not.toBeInTheDocument();
   });
 });
