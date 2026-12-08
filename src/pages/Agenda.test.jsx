@@ -106,3 +106,25 @@ describe('agenda — correções da fatia 0', () => {
   });
 });
 
+
+describe('agenda — filtro por sala (fatia 1.5)', () => {
+  it('filtra pela sala que a consulta herdou da escala', async () => {
+    agendamentosApi.listar.mockResolvedValue({ data: [
+      AGENDA[0],
+      { ...AGENDA[0], id: 'a2', pacienteNome: 'Theo Lima', dataHora: '2031-03-10T14:00:00Z', salaId: 's2', salaNome: 'Sala 2' },
+    ] });
+    salasApi.listar.mockResolvedValue({ data: [{ id: 's1', nome: 'Sala 1' }, { id: 's2', nome: 'Sala 2' }] });
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+
+    expect(await screen.findByText('Theo Lima')).toBeInTheDocument();
+    expect(screen.getByText('Lia Souza')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Sala/ }));
+    await user.click(screen.getAllByText('Sala 2').at(-1));
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+
+    expect(screen.getByText('Theo Lima')).toBeInTheDocument();
+    expect(screen.queryByText('Lia Souza')).not.toBeInTheDocument();
+  });
+});

@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ModalAgendamento } from './ModalAgendamento';
 import { pacientesApi } from '../../api/pacientes';
-import { useDisponibilidade, useParametrosConsulta } from '../../hooks/useAgenda';
+import { useDisponibilidade, useParametrosConsulta, useCriarAgendamento } from '../../hooks/useAgenda';
 
 // Fatia 0.1: erro da disponibilidade com "tentar de novo", dia sem horários,
 // duração vinda da API e aviso de valor não cadastrado.
@@ -14,7 +14,7 @@ vi.mock('../../hooks/useAgenda', () => ({
   useSalas:              () => ({ data: [] }),
   useDisponibilidade:    vi.fn(),
   useParametrosConsulta: vi.fn(),
-  useCriarAgendamento:   () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCriarAgendamento:   vi.fn(),
 }));
 
 const CONTEXTO = {
@@ -30,8 +30,12 @@ async function abrirNoPasso2() {
 
 const horario = h => screen.getByRole('button', { name: h });
 
+const criar = vi.fn();
+
 beforeEach(() => {
   vi.clearAllMocks();
+  criar.mockResolvedValue({ data: {} });
+  useCriarAgendamento.mockReturnValue({ mutateAsync: criar, isPending: false });
   useParametrosConsulta.mockReturnValue({ data: { duracaoMinutos: 30, duracaoPadrao: true, valor: null, valorCadastrado: false } });
 });
 
@@ -63,7 +67,7 @@ describe('modal — horários', () => {
   });
 
   it('só os horários devolvidos pela API ficam habilitados', async () => {
-    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z' }], isError: false });
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: 's1', salaNome: 'Sala 1' }], isError: false });
     await abrirNoPasso2();
 
     expect(horario('09:00')).toBeEnabled();
@@ -73,7 +77,7 @@ describe('modal — horários', () => {
 
 describe('modal — duração e valor', () => {
   beforeEach(() => {
-    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z' }], isError: false });
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: 's1', salaNome: 'Sala 1' }], isError: false });
   });
 
   it('sem valor cadastrado: 30 min (padrão) e aviso no Confirmar', async () => {
@@ -108,3 +112,37 @@ describe('modal — duração e valor', () => {
     expect(useParametrosConsulta).toHaveBeenLastCalledWith('prof1', 'pac1');
   });
 });
+
+describe('modal — sala vem da escala', () => {
+  it('mostra a sala do horário escolhido e a leva ao Confirmar; não envia sala', async () => {
+    useDisponibilidade.mockReturnValue({ data: [
+      { inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: 's1', salaNome: 'Sala 1' },
+      { inicio: '2031-03-10T14:00:00Z', fim: '2031-03-10T14:30:00Z', salaId: 's2', salaNome: 'Sala 2' },
+    ], isError: false });
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+
+    expect(screen.queryByText(/Sala.*opcional/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Sala/ })).not.toBeInTheDocument();
+
+    await user.click(horario('14:00'));
+    expect(screen.getByText('Sala 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Próximo →' }));
+    expect(screen.getByText('Sala 2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Confirmar/ }));
+    expect(criar).toHaveBeenCalledTimes(1);
+    expect(criar.mock.calls[0][0]).not.toHaveProperty('salaId');
+  });
+
+  it('horário de faixa sem sala: aviso e não avança', async () => {
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: null, salaNome: null }], isError: false });
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+
+    await user.click(horario('09:00'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Escala sem sala cadastrada para este horário — ajuste a escala do profissional.');
+    expect(screen.getByRole('button', { name: 'Próximo →' })).toBeDisabled();
+  });
+});
+
