@@ -6,6 +6,7 @@ import { useAgendamentos, useProfissionais, useSalas } from '../hooks/useAgenda'
 import { AgendaCard } from '../components/agenda/AgendaCard';
 import { SlotDisponivel } from '../components/agenda/SlotDisponivel';
 import { ModalAgendamento } from '../components/agenda/ModalAgendamento';
+import { DetalheAgendamento } from '../components/agenda/DetalheAgendamento';
 import { useAuth } from '../context/auth';
 import { horaDeIso } from '../utils/horarios';
 import Sidebar from '../components/Sidebar';
@@ -207,6 +208,8 @@ export default function Agenda() {
   // Paciente vindo da ficha ("Agendar consulta"): a Agenda monta já com o
   // modal aberto para ele (estado inicial, sem setState em efeito).
   const [modalAberto, setModalAberto]     = useState(() => !!location.state?.pacienteId);
+  // Clique numa consulta: detalhe com as ações (antes abria o modal de nova consulta).
+  const [detalheId, setDetalheId]         = useState(null);
   const [contextoModal, setContextoModal] = useState(() => {
     const { pacienteId, pacienteNome } = location.state || {};
     return pacienteId ? { pacienteId, pacienteNome } : null;
@@ -607,7 +610,7 @@ export default function Agenda() {
                             >
                               {agend ? (
                                 <div style={{ position: 'absolute', left: 3, right: 3, top: 2 }}>
-                                  <AgendaCard agendamento={agend} onClick={() => abrirModal({ agendamento: agend })} />
+                                  <AgendaCard agendamento={agend} onClick={() => setDetalheId(agend.id)} />
                                 </div>
                               ) : modoDisp ? (
                                 <SlotDisponivel hora={hora} onClick={() => abrirModal({ profissional: prof, hora, data })} />
@@ -625,6 +628,8 @@ export default function Agenda() {
           )}
         </div>
       </main>
+
+      {detalheId && <DetalheAgendamento id={detalheId} onFechar={() => setDetalheId(null)} />}
 
       <ModalAgendamento
         aberto={modalAberto}

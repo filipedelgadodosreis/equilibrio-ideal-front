@@ -17,7 +17,17 @@ export const agendamentosApi = {
   criar: (data) =>
     client.post('/agendamentos', data),
 
-  // Contrato da API: { status, motivoCancelamento }.
+  // Ações do ciclo de vida: devolvem o detalhe atualizado (com as próximas
+  // ações em "acoes"). 409 = transição não permitida agora.
+  confirmar:           (id)       => client.post(`/agendamentos/${id}/confirmar`),
+  desfazerConfirmacao: (id)       => client.post(`/agendamentos/${id}/desfazer-confirmacao`),
+  realizar:            (id)       => client.post(`/agendamentos/${id}/realizar`),
+  falta:               (id)       => client.post(`/agendamentos/${id}/falta`),
+  cancelar:            (id, dados) => client.post(`/agendamentos/${id}/cancelar`, dados), // { canceladoPor, motivo }
+  corrigir:            (id, dados) => client.post(`/agendamentos/${id}/corrigir`, dados), // { motivo }
+  reabrir:             (id, dados) => client.post(`/agendamentos/${id}/reabrir`, dados),  // { motivo }
+
+  // Legado: contrato da API { status, motivoCancelamento }.
   alterarStatus: (id, status, motivoCancelamento = null) =>
     client.patch(`/agendamentos/${id}/status`, {
       status,

@@ -67,3 +67,36 @@ export function useAlterarStatus() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agendamentos'] }),
   });
 }
+
+export function useAgendamento(id) {
+  return useQuery({
+    queryKey: ['agendamento', id],
+    queryFn:  () => agendamentosApi.obter(id),
+    select:   (res) => res.data,
+    enabled:  !!id,
+  });
+}
+
+const FUNCOES_ACAO = {
+  Confirmar:           (id)        => agendamentosApi.confirmar(id),
+  DesfazerConfirmacao: (id)        => agendamentosApi.desfazerConfirmacao(id),
+  Realizar:            (id)        => agendamentosApi.realizar(id),
+  Falta:               (id)        => agendamentosApi.falta(id),
+  Cancelar:            (id, dados) => agendamentosApi.cancelar(id, dados),
+  Corrigir:            (id, dados) => agendamentosApi.corrigir(id, dados),
+  Reabrir:             (id, dados) => agendamentosApi.reabrir(id, dados),
+};
+
+/** Executa uma ação do ciclo de vida e atualiza agenda, detalhe e ficha do paciente. */
+export function useAcaoAgendamento() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, acao, dados }) => FUNCOES_ACAO[acao](id, dados),
+    onSuccess:  (res, { id }) => {
+      qc.setQueryData(['agendamento', id], res);
+      qc.invalidateQueries({ queryKey: ['agendamentos'] });
+      qc.invalidateQueries({ queryKey: ['paciente'] });
+      qc.invalidateQueries({ queryKey: ['paciente-historico'] });
+    },
+  });
+}
