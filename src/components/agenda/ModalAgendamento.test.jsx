@@ -19,6 +19,8 @@ vi.mock('../../hooks/useAgenda', () => ({
   useParametrosConsulta: () => ({ data: undefined }),
 }));
 
+vi.mock('../../hooks/useEscala', () => ({ useEscalaDoDia: () => ({ data: undefined }) }));
+
 const busca = () => screen.queryByPlaceholderText('Nome ou CPF...');
 
 function adiado() {

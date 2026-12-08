@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { agendamentosApi } from '../api/agendamentos';
 import { profissionaisApi } from '../api/profissionais';
 import { salasApi } from '../api/salas';
+import { escalasApi } from '../api/escalas';
 import { renderApp, logarComo } from '../test/renderApp';
 
 // Fatia 0: a grade só mostrava consultas se a lista trouxesse profissionalId
@@ -14,6 +15,7 @@ vi.mock('../api/agendamentos', () => ({
 }));
 vi.mock('../api/profissionais', () => ({ profissionaisApi: { listar: vi.fn(), obter: vi.fn() } }));
 vi.mock('../api/salas', () => ({ salasApi: { listar: vi.fn() } }));
+vi.mock('../api/escalas', () => ({ escalasApi: { doDia: vi.fn() } }));
 vi.mock('../api/pacientes', () => ({
   pacientesApi: { listar: vi.fn(), listarPaginado: vi.fn(), obter: vi.fn() },
 }));
@@ -22,6 +24,21 @@ const PROFS = [
   { id: 'p-psi',   nome: 'Dra. Ana Psi',   especialidade: 'Psicologia' },
   { id: 'p-nutri', nome: 'Dr. Bruno Nutri', especialidade: 'Nutricao' },
 ];
+
+// Escala do dia (GET /escala/dia): faixas e células livres de 30 min.
+function escalaDe(id, nome, especialidade, faixas, ocupadas = []) {
+  const livres = [];
+  for (const f of faixas) {
+    for (let t = toMin(f.horaInicio); t + 30 <= toMin(f.horaFim); t += 30) {
+      const hora = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+      if (!ocupadas.includes(hora)) livres.push({ hora, salaId: f.salaId, salaNome: f.salaNome });
+    }
+  }
+  return { profissionalId: id, nome, especialidade, faixas, horariosLivres: livres };
+}
+function toMin(h) { const [a, b] = h.split(':').map(Number); return a * 60 + b; }
+const MANHA_SALA1 = [{ horaInicio: '08:00', horaFim: '12:00', salaId: 's1', salaNome: 'Sala 1' }];
+const DIA_TODO    = [{ horaInicio: '08:00', horaFim: '21:00', salaId: 's1', salaNome: 'Sala 1' }];
 
 const AGENDA = [
   { id: 'a1', pacienteNome: 'Lia Souza', profissionalNome: 'Dra. Ana Psi', especialidade: 'Psicologia',
@@ -37,6 +54,11 @@ beforeEach(() => {
   agendamentosApi.listar.mockResolvedValue({ data: AGENDA });
   profissionaisApi.listar.mockResolvedValue({ data: PROFS });
   salasApi.listar.mockResolvedValue({ data: [{ id: 's1', nome: 'Sala 1' }] });
+  // Padrão: os dois profissionais com escala o dia todo (testes antigos da grade).
+  escalasApi.doDia.mockResolvedValue({ data: [
+    escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', DIA_TODO, ['09:00']),
+    escalaDe('p-nutri', 'Dr. Bruno Nutri', 'Nutricao', DIA_TODO),
+  ] });
 });
 
 afterEach(() => {
@@ -120,7 +142,7 @@ describe('agenda — filtro por sala (fatia 1.5)', () => {
     expect(await screen.findByText('Theo Lima')).toBeInTheDocument();
     expect(screen.getByText('Lia Souza')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Sala/ }));
+    await user.click(screen.getByRole('button', { name: /^🏥\s*Sala\b/ }));
     await user.click(screen.getAllByText('Sala 2').at(-1));
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
 
@@ -128,3 +150,91 @@ describe('agenda — filtro por sala (fatia 1.5)', () => {
     expect(screen.queryByText('Lia Souza')).not.toBeInTheDocument();
   });
 });
+
+describe('agenda — reflete a escala do dia (item 10)', () => {
+  const colunasDoCabecalho = () =>
+    [...screen.getByTestId('agenda-cabecalho').querySelectorAll('[data-coluna]')].map(c => c.getAttribute('data-coluna'));
+  const celula = (prof, hora) =>
+    screen.getByTestId('agenda-corpo').querySelector(`[data-coluna="${prof}"] [data-hora="${hora}"]`);
+
+  beforeEach(() => {
+    // Segunda 10/03/2031: Ana atende de manhã na Sala 1; Bruno não tem escala na segunda.
+    escalasApi.doDia.mockResolvedValue({ data: [escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', MANHA_SALA1, ['09:00'])] });
+  });
+
+  it('pede a escala da data aberta', async () => {
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+    expect(escalasApi.doDia).toHaveBeenCalledWith('2031-03-10');
+  });
+
+  it('profissional sem escala na segunda não aparece por padrão nem em "Disponíveis"', async () => {
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    expect(colunasDoCabecalho()).toEqual(['p-psi']);
+    const grupo = screen.getByRole('button', { name: /Sem escala neste dia \(1\)/ });
+    expect(grupo).toHaveAttribute('aria-expanded', 'false');
+    expect(grupo.parentElement).toHaveTextContent('Dr. Bruno Nutri');
+
+    await user.click(screen.getByRole('switch', { name: /Disponíveis/ }));
+    expect(colunasDoCabecalho()).toEqual(['p-psi']);
+    expect(screen.queryByRole('button', { name: /Sem escala neste dia/ })).not.toBeInTheDocument();
+  });
+
+  it('"Disponíveis" também tira quem tem escala mas nenhum horário livre', async () => {
+    escalasApi.doDia.mockResolvedValue({ data: [
+      escalaDe('p-psi', 'Dra. Ana Psi', 'Psicologia', MANHA_SALA1, ['09:00']),
+      { ...escalaDe('p-nutri', 'Dr. Bruno Nutri', 'Nutricao', MANHA_SALA1), horariosLivres: [] },
+    ] });
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+    expect(colunasDoCabecalho()).toEqual(['p-psi', 'p-nutri']);
+
+    await user.click(screen.getByRole('switch', { name: /Disponíveis/ }));
+    expect(colunasDoCabecalho()).toEqual(['p-psi']);
+  });
+
+  it('o grupo recolhido abre as colunas de quem não tem escala, todas bloqueadas', async () => {
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    await user.click(screen.getByRole('button', { name: /Sem escala neste dia/ }));
+    expect(colunasDoCabecalho()).toEqual(['p-psi', 'p-nutri']);
+    expect(celula('p-nutri', '10:00')).toHaveAttribute('data-situacao', 'fora');
+    expect(screen.queryByRole('button', { name: /Agendar com Dr\. Bruno Nutri/ })).not.toBeInTheDocument();
+  });
+
+  it('horário fora da faixa fica bloqueado; dentro, livre e clicável', async () => {
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    expect(celula('p-psi', '13:00')).toHaveAttribute('data-situacao', 'fora');
+    expect(celula('p-psi', '13:00')).toHaveAttribute('title', 'Fora da escala');
+    expect(within(celula('p-psi', '13:00')).queryByRole('button')).not.toBeInTheDocument();
+    expect(celula('p-psi', '12:00')).toHaveAttribute('data-situacao', 'fora'); // faixa termina às 12:00
+    expect(celula('p-psi', '09:00')).toHaveAttribute('data-situacao', 'consulta');
+    expect(within(celula('p-psi', '11:30')).getByRole('button', { name: 'Agendar com Dra. Ana Psi às 11:30 · Sala 1' })).toBeInTheDocument();
+  });
+
+  it('clique em célula livre abre o modal com profissional, data, hora e sala', async () => {
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    await user.click(screen.getByRole('button', { name: 'Agendar com Dra. Ana Psi às 10:00 · Sala 1' }));
+    expect(await screen.findByLabelText('Horário escolhido na agenda'))
+      .toHaveTextContent('Dra. Ana Psi · 10/03/2031 · 10:00 · Sala 1');
+  });
+
+  it('escala indisponível: avisa e mostra todos, sem bloqueio', async () => {
+    escalasApi.doDia.mockRejectedValue(new Error('rede'));
+    renderApp('/agenda');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar a escala do dia');
+    expect(colunasDoCabecalho()).toEqual(['p-psi', 'p-nutri']);
+  });
+});
+

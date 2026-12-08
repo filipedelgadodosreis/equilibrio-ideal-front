@@ -1,21 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ModalAgendamento } from './ModalAgendamento';
 import { pacientesApi } from '../../api/pacientes';
-import { useDisponibilidade, useParametrosConsulta, useCriarAgendamento } from '../../hooks/useAgenda';
+import { useDisponibilidade, useParametrosConsulta, useCriarAgendamento, useProfissionais } from '../../hooks/useAgenda';
+import { useEscalaDoDia } from '../../hooks/useEscala';
 
 // Fatia 0.1: erro da disponibilidade com "tentar de novo", dia sem horários,
 // duração vinda da API e aviso de valor não cadastrado.
 
 vi.mock('../../api/pacientes', () => ({ pacientesApi: { listar: vi.fn(), obter: vi.fn() } }));
 vi.mock('../../hooks/useAgenda', () => ({
-  useProfissionais:      () => ({ data: [{ id: 'prof1', nome: 'Dra. Ana', especialidade: 'Psicologia' }] }),
+  useProfissionais:      vi.fn(),
   useSalas:              () => ({ data: [] }),
   useDisponibilidade:    vi.fn(),
   useParametrosConsulta: vi.fn(),
   useCriarAgendamento:   vi.fn(),
 }));
+
+vi.mock('../../hooks/useEscala', () => ({ useEscalaDoDia: vi.fn() }));
 
 const CONTEXTO = {
   pacienteId: 'pac1', pacienteNome: 'Lia Souza',
@@ -36,6 +39,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   criar.mockResolvedValue({ data: {} });
   useCriarAgendamento.mockReturnValue({ mutateAsync: criar, isPending: false });
+  useProfissionais.mockReturnValue({ data: [{ id: 'prof1', nome: 'Dra. Ana', especialidade: 'Psicologia' }] });
+  useEscalaDoDia.mockReturnValue({ data: undefined });
   useParametrosConsulta.mockReturnValue({ data: { duracaoMinutos: 30, duracaoPadrao: true, valor: null, valorCadastrado: false } });
 });
 
@@ -152,6 +157,43 @@ describe('modal — paciente vindo da ficha', () => {
     await abrirNoPasso2();
     await new Promise(r => setTimeout(r, 400)); // passa o debounce de 300 ms
     expect(pacientesApi.listar).not.toHaveBeenCalled();
+  });
+});
+
+describe('modal — profissionais da escala do dia', () => {
+  const ESCALA = { '2031-03-10': ['prof1'], '2031-03-11': ['prof2'] };
+
+  beforeEach(() => {
+    useProfissionais.mockReturnValue({ data: [
+      { id: 'prof1', nome: 'Dra. Ana', especialidade: 'Psicologia' },
+      { id: 'prof2', nome: 'Dr. Caio', especialidade: 'Psicologia' },
+    ] });
+    useEscalaDoDia.mockImplementation(dia => ({ data: (ESCALA[dia] ?? []).map(id => ({ profissionalId: id, faixas: [], horariosLivres: [] })) }));
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: 's1', salaNome: 'Sala 1' }], isError: false });
+  });
+
+  it('lista só quem tem escala na data escolhida', async () => {
+    await abrirNoPasso2();
+    const select = screen.getByRole('combobox', { name: 'Profissional' });
+    const nomes = within(select).getAllByRole('option').map(o => o.textContent);
+    expect(nomes).toEqual(['Selecione...', 'Dra. Ana']);
+  });
+
+  it('trocar a data para um dia sem escala do escolhido: aviso no campo e não avança', async () => {
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+    await user.click(horario('09:00'));
+    expect(screen.getByRole('button', { name: 'Próximo →' })).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2031-03-11' } });
+
+    const select = screen.getByRole('combobox', { name: 'Profissional' });
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Dra. Ana não tem escala em 11/03/2031. Escolha outro profissional ou outra data.');
+    expect(within(select).getAllByRole('option').map(o => o.textContent))
+      .toEqual(['Selecione...', 'Dr. Caio', 'Dra. Ana (sem escala neste dia)']);
+    expect(screen.queryByRole('button', { name: '09:00' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próximo →' })).toBeDisabled();
   });
 });
 
