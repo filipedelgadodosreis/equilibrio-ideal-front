@@ -197,3 +197,35 @@ describe('modal — profissionais da escala do dia', () => {
   });
 });
 
+
+describe('modal — erros da API ao confirmar', () => {
+  beforeEach(() => {
+    useDisponibilidade.mockReturnValue({ data: [{ inicio: '2031-03-10T09:00:00Z', fim: '2031-03-10T09:30:00Z', salaId: 's1', salaNome: 'Sala 1' }], isError: false });
+  });
+
+  async function confirmarNoHorario() {
+    const user = userEvent.setup();
+    await abrirNoPasso2();
+    await user.click(horario('09:00'));
+    await user.click(screen.getByRole('button', { name: 'Próximo →' }));
+    await user.click(screen.getByRole('button', { name: /Confirmar/ }));
+  }
+
+  it('500: mostra "Erro inesperado (código X)" vindo da API, para a recepção informar o código', async () => {
+    criar.mockRejectedValue({ response: { status: 500, data: { mensagem: 'Erro inesperado (código 1A2B3C4D)', codigo: '1A2B3C4D' } } });
+    await confirmarNoHorario();
+    expect(await screen.findByText('Erro inesperado (código 1A2B3C4D)')).toBeInTheDocument();
+  });
+
+  it('409: mostra o conflito de horário', async () => {
+    criar.mockRejectedValue({ response: { status: 409, data: { mensagem: 'Conflito de horário: o profissional já possui agendamento neste horário.' } } });
+    await confirmarNoHorario();
+    expect(await screen.findByText(/Conflito de horário/)).toBeInTheDocument();
+  });
+
+  it('manda a hora sem fuso, como a API espera (aaaa-mm-ddTHH:mm:00)', async () => {
+    criar.mockResolvedValue({ data: {} });
+    await confirmarNoHorario();
+    expect(criar.mock.calls[0][0].dataHora).toBe('2031-03-10T09:00:00');
+  });
+});
