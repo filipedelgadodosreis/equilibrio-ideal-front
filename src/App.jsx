@@ -8,6 +8,7 @@ import Agenda        from './pages/Agenda';
 import Pacientes     from './pages/Pacientes';
 import FichaPacienteRota from './pages/FichaPacienteRota';
 import Profissionais from './pages/Profissionais';
+import FichaProfissionalRota from './pages/FichaProfissionalRota';
 import Salas         from './pages/Salas';
 import PainelControle from './pages/PainelControle';
 import Faturamento   from './pages/Faturamento';
@@ -51,7 +52,10 @@ export function AppRoutes() {
           <Route path="novo" element={<FichaPacienteRota novo />} />
           <Route path=":id"  element={<FichaPacienteRota />} />
         </Route>
-        <Route path="/profissionais" element={<Profissionais />} />
+        <Route path="/profissionais" element={<Profissionais />}>
+          <Route path="novo" element={<FichaProfissionalRota novo />} />
+          <Route path=":id"  element={<FichaProfissionalRota />} />
+        </Route>
         <Route path="/salas"         element={<Salas />} />
         <Route path="/painel-senhas" element={<PainelControle />} />
       </Route>
