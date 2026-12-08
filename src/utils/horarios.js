@@ -1,3 +1,5 @@
+import { FUSO_CLINICA } from './paciente';
+
 /**
  * Leitura de horário de negócio vindo da API.
  *
@@ -32,3 +34,16 @@ export function dataDeIso(iso) {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
 }
+
+/**
+ * Agora na clínica (America/Sao_Paulo), como { dia: 'AAAA-MM-DD', hora: 'HH:mm' }
+ * — a mesma hora de parede que a API usa (IRelogioClinica.AgoraParede).
+ */
+export function agoraNaClinica(agora = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO_CLINICA, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(agora).map(x => [x.type, x.value]));
+  return { dia: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` };
+}
+

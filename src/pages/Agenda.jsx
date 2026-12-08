@@ -9,7 +9,7 @@ import { SlotDisponivel } from '../components/agenda/SlotDisponivel';
 import { ModalAgendamento } from '../components/agenda/ModalAgendamento';
 import { DetalheAgendamento } from '../components/agenda/DetalheAgendamento';
 import { useAuth } from '../context/auth';
-import { horaDeIso } from '../utils/horarios';
+import { horaDeIso, agoraNaClinica } from '../utils/horarios';
 import Sidebar from '../components/Sidebar';
 
 // Uma definição de colunas para cabeçalho e corpo da grade. Antes cada um
@@ -237,6 +237,12 @@ export default function Agenda() {
   const [filtroSala, setFiltroSala] = useState(null);
   const [busca, setBusca]           = useState('');
   const [verSemEscala, setVerSemEscala] = useState(false);
+  // Hora de parede da clínica, a cada minuto: célula que já começou fica bloqueada.
+  const [agora, setAgora] = useState(() => agoraNaClinica());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(agoraNaClinica()), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   const isProfissional = usuario?.perfil === 'Profissional';
 
@@ -268,8 +274,11 @@ export default function Agenda() {
   const colunas        = modoDisp ? disponiveis : [...comEscala, ...(verSemEscala ? semEscala : [])];
   const podeAgendar    = !isProfissional;
 
-  /** fora (bloqueada) | livre (clicável, com a sala) | ocupada (consulta longa, faixa sem sala). */
+  const diaGrade = format(data, 'yyyy-MM-dd');
+
+  /** passado | fora (bloqueadas) | livre (clicável, com a sala) | ocupada (consulta longa, faixa sem sala). */
   function situacaoCelula(prof, hora) {
+    if (diaGrade < agora.dia || (diaGrade === agora.dia && hora < agora.hora)) return { passado: true };
     if (semInfoEscala) return { livre: true, sala: null };
     const esc = escalaPorProf.get(prof.id);
     const fim = fimDaCelula(hora);
@@ -686,16 +695,16 @@ export default function Agenda() {
                         {HORARIOS.map(hora => {
                           const agend = getAgendamento(prof.id, hora);
                           const sit   = agend ? null : situacaoCelula(prof, hora);
-                          const situacao = agend ? 'consulta' : sit.fora ? 'fora' : sit.livre ? 'livre' : 'ocupada';
+                          const situacao = agend ? 'consulta' : sit.passado ? 'passado' : sit.fora ? 'fora' : sit.livre ? 'livre' : 'ocupada';
                           return (
                             <div key={hora} data-hora={hora} data-situacao={situacao}
-                              title={sit?.fora ? 'Fora da escala' : sit?.semSala ? 'Faixa sem sala — ajuste a escala do profissional' : undefined}
+                              title={sit?.passado ? 'Horário já passou' : sit?.fora ? 'Fora da escala' : sit?.semSala ? 'Faixa sem sala — ajuste a escala do profissional' : undefined}
                               style={{
                                 height:       56,
                                 borderBottom: '1px solid rgba(212,232,242,.45)',
                                 position:     'relative',
-                                background:   sit?.fora ? HACHURA_FORA : 'transparent',
-                                cursor:       sit?.fora ? 'not-allowed' : 'default',
+                                background:   sit?.fora ? HACHURA_FORA : sit?.passado ? 'rgba(212,232,242,.25)' : 'transparent',
+                                cursor:       sit?.fora || sit?.passado ? 'not-allowed' : 'default',
                               }}
                             >
                               {agend ? (

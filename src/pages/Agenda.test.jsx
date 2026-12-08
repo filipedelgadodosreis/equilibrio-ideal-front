@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { agendamentosApi } from '../api/agendamentos';
 import { profissionaisApi } from '../api/profissionais';
@@ -218,6 +218,30 @@ describe('agenda — reflete a escala do dia (item 10)', () => {
     expect(celula('p-psi', '12:00')).toHaveAttribute('data-situacao', 'fora'); // faixa termina às 12:00
     expect(celula('p-psi', '09:00')).toHaveAttribute('data-situacao', 'consulta');
     expect(within(celula('p-psi', '11:30')).getByRole('button', { name: 'Agendar com Dra. Ana Psi às 11:30 · Sala 1' })).toBeInTheDocument();
+  });
+
+  it('hoje: célula cujo horário já passou fica bloqueada, mesmo se a escala a trouxer livre', async () => {
+    // Agora = 10/03/2031 10:00 na clínica; a escala (mock) ainda lista 08:00 e 09:30 como livres.
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+
+    for (const hora of ['08:00', '09:30']) {
+      expect(celula('p-psi', hora)).toHaveAttribute('data-situacao', 'passado');
+      expect(celula('p-psi', hora)).toHaveAttribute('title', 'Horário já passou');
+      expect(within(celula('p-psi', hora)).queryByRole('button')).not.toBeInTheDocument();
+    }
+    expect(celula('p-psi', '09:00')).toHaveAttribute('data-situacao', 'consulta'); // a consulta continua visível
+    expect(celula('p-psi', '10:00')).toHaveAttribute('data-situacao', 'livre');
+  });
+
+  it('dia anterior: nenhuma célula clicável', async () => {
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/agenda');
+    await screen.findByText('Lia Souza');
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: '‹' }));
+
+    await waitFor(() => expect(escalasApi.doDia).toHaveBeenCalledWith('2031-03-09'));
+    expect(screen.queryByRole('button', { name: /Agendar com/ })).not.toBeInTheDocument();
   });
 
   it('clique em célula livre abre o modal com profissional, data, hora e sala', async () => {
